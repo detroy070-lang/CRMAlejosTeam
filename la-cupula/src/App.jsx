@@ -1077,7 +1077,7 @@ function Sidebar({ user, active, setActive, onLogout, isMobile, abierto, onCerra
     { id: "importar", label: "Importar" },
     { id: "asistencia", label: "Asistencia" },
     { id: "candidatos", label: "Candidatos" }, { id: "comisiones", label: "Comisiones" }, { id: "tareas", label: "Tareas" },
-    { id: "ranking", label: "Ranking" }, { id: "equipo", label: "Equipo" }, { id: "chat", label: "Chat" },
+    { id: "ranking", label: "Ranking" }, { id: "chat", label: "Chat" },
     { id: "cupulaai", label: "Cúpula AI" }, { id: "juego", label: "Cúpula Games" },
     { id: "papelera", label: "Papelera" }, { id: "usuarios", label: "Usuarios" },
   ];
@@ -1085,7 +1085,7 @@ function Sidebar({ user, active, setActive, onLogout, isMobile, abierto, onCerra
     { id: "dashboard", label: "Dashboard" }, { id: "trafico", label: "Tráfico" },
     { id: "candidatos", label: "Candidatos" }, { id: "comisiones", label: "Comisiones" },
     { id: "tareas", label: "Mis tareas" }, { id: "ranking", label: "Ranking" },
-    { id: "equipo", label: "Equipo" }, { id: "chat", label: "Chat" },
+    { id: "chat", label: "Chat" },
     { id: "cupulaai", label: "Cúpula AI" }, { id: "juego", label: "Cúpula Games" },
   ];
   const items = user.rol === "lider" ? itemsLider : itemsAgente;
@@ -5148,7 +5148,7 @@ function NoHagaSinoJogarView({ user, onVolver }) {
           <div style={{ marginBottom: 14 }}><b style={{ color: COLORS.white }}>Moverse:</b> ◀ ▶ para correr por toda la cancha (podés atacar y defender en cualquier parte), ⤴ para saltar, 🦵 para patear o cabecear (si el balón está arriba, se cabecea; si está abajo, se patea). El travesaño del arco rebota si el balón lo toca. En computador también funciona el teclado: A/D o flechas, W/flecha arriba para saltar, espacio/S/flecha abajo para patear.</div>
           <div style={{ marginBottom: 14 }}><b style={{ color: COLORS.white }}>Power-ups:</b> cada tanto aparece un ícono flotando en la cancha — se activa al tocarlo con el balón (se lo lleva quien tocó el balón por última vez) o directamente con el cuerpo (se lo lleva quien lo toque). ⚡ te hace más rápido, 🎈 te agranda la cabeza (más alcance de cabezazo y salto), 🔥 hace el balón más fuerte al patearlo, 🧊 congela al rival un momento, 🐌 lo ralentiza (más leve que congelarlo, pero se puede seguir moviendo), 🛡️ achica tu propio arco (más difícil que te metan gol), 🎯 agranda el arco rival (más fácil que le metas gol).</div>
           <div style={{ marginBottom: 14 }}><b style={{ color: COLORS.white }}>Contra el computador:</b> juega solo, cuando quieras, sin depender de nadie más.</div>
-          <div><b style={{ color: COLORS.white }}>En línea:</b> elige contra quién de la cúpula jugar desde el lobby — ahí ves quién está en línea y quién ya está jugando (y contra quién). Si retas a alguien que no está esperándote, se crea una sala solo para ustedes dos (varias parejas pueden jugar al mismo tiempo sin estorbarse). Si te sales de una partida, la sala queda libre al toque.</div>
+          
         </Card>
       </div>
     );
@@ -5162,7 +5162,6 @@ function NoHagaSinoJogarView({ user, onVolver }) {
         <Card style={{ textAlign: "center", padding: "28px 20px" }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 280, margin: "0 auto" }}>
             <NeonButton active onClick={() => setPantalla("ajustes-bot")}>🤖 Contra el computador</NeonButton>
-            <NeonButton onClick={() => setPantalla("lobby")}>🌐 En línea vs. la cúpula</NeonButton>
           </div>
         </Card>
       </div>
@@ -5170,9 +5169,6 @@ function NoHagaSinoJogarView({ user, onVolver }) {
   }
 
   const propio = record && record[miId];
-  const tablaOnline = USUARIOS_REALES
-    .map((u) => ({ ...u, r: (record && record[u.id]) || { vJugador: 0, dJugador: 0 } }))
-    .sort((a, b) => (b.r.vJugador || 0) - (a.r.vJugador || 0));
 
   return (
     <div>
@@ -5184,7 +5180,7 @@ function NoHagaSinoJogarView({ user, onVolver }) {
           <div style={{ width: 74, height: 74, borderRadius: "50%", background: hexColorCabezones(colorLocal), border: `3px solid ${COLORS.white}`, boxShadow: `0 0 20px ${hexColorCabezones(colorLocal)}88` }} />
         </div>
         <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted, marginBottom: 26, maxWidth: 440, marginLeft: "auto", marginRight: "auto", lineHeight: 1.6 }}>
-          Fútbol de cabezones estilo arcade: corre, salta y patea para meter más goles que tu rival, solo contra el computador o en línea 1 contra 1 con los de la cúpula.
+          Fútbol de cabezones estilo arcade: corre, salta y patea para meter más goles que tu rival contra el computador.
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 10, maxWidth: 260, margin: "0 auto" }}>
           <NeonButton active onClick={() => setPantalla("modo")}>🎮 Jugar</NeonButton>
@@ -5198,21 +5194,11 @@ function NoHagaSinoJogarView({ user, onVolver }) {
           <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, letterSpacing: 1, marginBottom: 10 }}>TU RÉCORD</div>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <Badge color={COLORS.neonSuccess}>vs. Computador: {propio.vBot || 0}V - {propio.dBot || 0}D</Badge>
-            <Badge color={COLORS.neonBlue}>En línea: {propio.vJugador || 0}V - {propio.dJugador || 0}D</Badge>
             <Badge color={COLORS.textMuted}>Goles: {propio.golesFavor || 0} a favor / {propio.golesContra || 0} en contra</Badge>
           </div>
         </Card>
       )}
 
-      <Card>
-        <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, letterSpacing: 1, marginBottom: 10 }}>RÉCORD HISTÓRICO — EN LÍNEA</div>
-        {tablaOnline.map((u, i) => (
-          <div key={u.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: i < tablaOnline.length - 1 ? `1px solid ${COLORS.border}` : "none" }}>
-            <span style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.white, fontWeight: 700, textTransform: "uppercase" }}>{u.nombre}</span>
-            <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted }}>{u.r.vJugador || 0}V - {u.r.dJugador || 0}D</span>
-          </div>
-        ))}
-      </Card>
     </div>
   );
 }
@@ -7210,9 +7196,6 @@ function CupulaGPView({ user, onVolver }) {
             ))}
           </div>
           <NeonButton active onClick={empezarCarrera}>{modoTorneo ? `🏆 Empezar Torneo (${carrerasTorneo} carreras)` : "🏁 Empezar Carrera"}</NeonButton>
-          <div style={{ marginTop: 10 }}>
-            <NeonButton onClick={() => { setErrorOnline(""); setFase("online-inicio"); }}>🌐 Jugar en línea con la Cúpula</NeonButton>
-          </div>
         </Card>
       </div>
     );
@@ -7609,7 +7592,7 @@ function CupulaGPView({ user, onVolver }) {
 // ---- Menú "Cúpula Games" ----
 const CUPULA_GAMES_LISTA = [
   { id: "happyweed", nombre: "Happy Weed", desc: "Estilo Flappy Bird: esquiva los portales neón con tu propia foto convertida en pajarito.", color: COLORS.neonRed },
-  { id: "cabezones", nombre: "No haga sino Jogar", desc: "Fútbol de cabezones estilo arcade: corre, salta y patea/cabecea para meter más goles que tu rival, solo contra el computador o en línea 1 contra 1 con los de la cúpula. Tiene power-ups y récord histórico.", color: COLORS.neonMagenta },
+  { id: "cabezones", nombre: "No haga sino Jogar", desc: "Fútbol de cabezones estilo arcade: corre, salta y patea/cabecea para meter más goles que tu rival contra el computador. Tiene power-ups y récord histórico.", color: COLORS.neonMagenta },
   { id: "cupulagp", nombre: "Cúpula GP", desc: "Carreras de circuito cerrado estilo F1 visto desde arriba: elige tu auto, una de 8 pistas (cada una con su propia ambientación) y el número de vueltas, y compite contra hasta 15 bots agresivos (con sensores, poderes y algo de malicia cerca de la meta) con derrape a botón, rebufo, power-ups tipo Mario Kart, mini-mapa, vallas en la pista y récord de mejor/peor vuelta. También tiene Modo Torneo: varias carreras seguidas en pistas al azar con podio final por puntos, estilo F1.", color: COLORS.neonBlue },
 ];
 
@@ -8419,9 +8402,6 @@ export default function LaCupula() {
   if (!session) return <LoginScreen users={users} onLogin={handleLogin} />;
   const usuariosActivos = (users || []).filter((u) => !u.desactivado);
 
-  if (active === "equipo") {
-    return <CanchaEquipo usuarios={usuariosActivos} onVolver={() => setActive("dashboard")} />;
-  }
 
   return (
     <div style={{ display: "flex", minHeight: "100vh", background: COLORS.bgBase, fontFamily: FONT_BODY, position: "relative", flexDirection: isMobile ? "column" : "row" }}>
