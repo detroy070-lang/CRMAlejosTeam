@@ -11,3 +11,17 @@ services:
       - type: rewrite
         source: /*
         destination: /index.html
+
+  # Cúpula AI: el mismo api/chat.js de antes (Gemini), servido por un Node pequeño.
+  - type: web
+    runtime: node
+    name: crm-alejos-ai
+    plan: free
+    branch: main
+    rootDir: la-cupula
+    buildCommand: echo "sin dependencias"
+    startCommand: node servidor-ai/server.mjs
+    healthCheckPath: /salud
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false

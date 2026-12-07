@@ -318,16 +318,21 @@ const RESULTADOS_FINALES = [
 
 const CUOTA_DIARIA_ENTREVISTA = 3;
 
-// Orden de asignación por "likes" — así se reparten los contactos que llegan por Telegram
-const ORDEN_ASIGNACION = ["corleone1", "paris2", "marcus3", "kevinhr", "lucas5", "valentina6"];
+// Orden de asignación: así se reparten los contactos que llegan por Telegram.
+// Antes era una lista fija de ids escrita en el código; ahora sale de los usuarios activos:
+// los agentes en el orden en que se crearon (el líder dirige y no recibe contactos).
+function ordenAsignacion(usuarios) {
+  return (usuarios || []).filter((u) => u.rol === "agente" && !u.desactivado).map((u) => u.id);
+}
 
 // Reparte "cantidad" contactos siguiendo el orden FIJO del equipo completo (nunca cambia),
 // saltándose a quien no esté presente hoy sin perder su lugar en la fila. Así, el reparto
 // siempre continúa igual sin importar qué combinación de gente falte un día u otro —
-// el número "puntero" siempre significa lo mismo (una posición en ORDEN_ASIGNACION),
+// el número "puntero" siempre significa lo mismo (una posición en el orden de asignación),
 // nunca una posición dentro de una lista de "presentes" que cambia de tamaño.
-function calcularSiguientesAsignaciones(cantidad, punteroInicial, asistenciaHoy) {
+function calcularSiguientesAsignaciones(cantidad, punteroInicial, asistenciaHoy, ORDEN_ASIGNACION) {
   const asignaciones = [];
+  if (!ORDEN_ASIGNACION || ORDEN_ASIGNACION.length === 0) return { asignaciones, nuevoPuntero: 0 };
   let p = Number(punteroInicial) || 0;
   let vueltas = 0;
   const maxVueltas = ORDEN_ASIGNACION.length * (cantidad + 2) + 20; // límite de seguridad
@@ -1746,6 +1751,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
   const [borradores, setBorradores] = useState(null); // null = aún no analizado
 
   const nombreDe = (id) => nombreUsuarioPorId(id, usuarios);
+  const ORDEN_ASIGNACION = ordenAsignacion(usuarios);
   const presentes = ORDEN_ASIGNACION.filter((id) => asistenciaHoy && asistenciaHoy[id]);
 
   // Último contacto importado (para saber en Telegram desde dónde seguir copiando).
@@ -1791,7 +1797,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
       setBorradores([]);
       return;
     }
-    const { asignaciones } = calcularSiguientesAsignaciones(parseados.length, puntero, asistenciaHoy);
+    const { asignaciones } = calcularSiguientesAsignaciones(parseados.length, puntero, asistenciaHoy, ORDEN_ASIGNACION);
     const conAsignacion = parseados.map((p, i) => ({ ...p, pais: p.pais || "", agenteId: asignaciones[i], key: "b" + i + "_" + Date.now() }));
     setBorradores(conAsignacion);
   };
@@ -1841,7 +1847,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
       documentos: [],
     }));
     onUpdateCandidatos([...nuevos, ...candidatos]);
-    const { nuevoPuntero } = calcularSiguientesAsignaciones(borradores.length, puntero, asistenciaHoy);
+    const { nuevoPuntero } = calcularSiguientesAsignaciones(borradores.length, puntero, asistenciaHoy, ORDEN_ASIGNACION);
     onUpdatePuntero(nuevoPuntero);
     onImportado(nuevos.map((n) => n.id));
     setBorradores(null);
@@ -1912,7 +1918,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <NeonButton active onClick={analizar} disabled={!texto.trim()}>Analizar mensajes</NeonButton>
           <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted }}>
-            Siguiente en el orden de asignación: <span style={{ color: COLORS.neonRed }}>{nombreDe(calcularSiguientesAsignaciones(1, puntero, asistenciaHoy).asignaciones[0])}</span>
+            Siguiente en el orden de asignación: <span style={{ color: COLORS.neonRed }}>{nombreDe(calcularSiguientesAsignaciones(1, puntero, asistenciaHoy, ORDEN_ASIGNACION).asignaciones[0])}</span>
           </div>
         </div>
       </Card>
@@ -7825,10 +7831,14 @@ const ENLACES_IA_WEB = [
   { nombre: "Perplexity", url: "https://www.perplexity.ai" },
 ];
 
+// Cúpula AI corre en un servicio aparte de Render (servidor-ai/), porque el sitio es estático.
+// Se puede cambiar con la variable VITE_CUPULA_AI_URL al construir el sitio.
+const CUPULA_AI_URL = (import.meta.env.VITE_CUPULA_AI_URL || "https://crm-alejos-ai.onrender.com").replace(/\/$/, "");
+
 async function preguntarCupulaAI(historial) {
   // Le pregunta al servidor de Vercel (api/chat.js), que es quien tiene la llave escondida
   // y le habla a Gemini de verdad — la página nunca ve ni maneja la llave directamente.
-  const response = await fetch("/api/chat", {
+  const response = await fetch(`${CUPULA_AI_URL}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -7853,7 +7863,7 @@ const TAMANO_MAX_AUDIO = 3.3 * 1024 * 1024; // 3.3MB del archivo original
 // Le manda el audio (en base64) junto con el historial al backend, que lo envía a Gemini usando
 // su capacidad nativa de audio: en una sola llamada transcribe y aplica el formato de extracción.
 async function preguntarCupulaAIAudio(historial, archivoAudio) {
-  const response = await fetch("/api/chat", {
+  const response = await fetch(`${CUPULA_AI_URL}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
