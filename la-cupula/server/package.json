@@ -1,0 +1,17 @@
+{
+  "name": "cupula-server",
+  "private": true,
+  "version": "2.0.0",
+  "description": "Servidor autoritativo de La Cúpula (Socket.io, salas con código) — corre 'No haga sino Jogar' y 'Cúpula GP' en línea por igual para todos los jugadores conectados.",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "socket.io": "^4.7.5"
+  }
+}

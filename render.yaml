@@ -3,6 +3,8 @@ services:
     runtime: static
     name: crm-alejos-team
     branch: main
+    # La app del equipo es La Cúpula (carpeta la-cupula/).
+    rootDir: la-cupula
     buildCommand: npm ci && npm run build
     staticPublishPath: ./dist
     routes:
