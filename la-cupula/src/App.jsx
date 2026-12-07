@@ -8295,16 +8295,22 @@ export default function LaCupula() {
     return () => clearInterval(id);
   }, [session]);
 
+  // Usuarios en tiempo real siempre, también en la pantalla de inicio de sesión: así un usuario
+  // o contraseña recién creado por el líder funciona sin tener que recargar la página.
+  useEffect(() => {
+    if (loading) return;
+    return escucharLista("users", (l) => {
+      usersRef.current = l; setUsers(l);
+      setSession((s) => (s ? l.find((x) => x.id === s.id) || s : s));
+    });
+  }, [loading]);
+
   // Tiempo real por registro: cada cambio de cualquier persona llega solo a esta pantalla.
   useEffect(() => {
     if (!session) return;
     const off = [
       escucharLista("candidatos", (l) => { candidatosRef.current = l; setCandidatos(l); }),
       escucharLista("tareas", (l) => { tareasRef.current = l; setTareas(l); }),
-      escucharLista("users", (l) => {
-        usersRef.current = l; setUsers(l);
-        setSession((s) => (s ? l.find((x) => x.id === s.id) || s : s));
-      }),
       escucharLista("chat_mensajes", (l) => {
         const vivos = l.filter((msg) => Date.now() - msg.ts < VEINTICUATRO_HORAS_MS);
         mensajesRef.current = vivos; setMensajes(vivos);
