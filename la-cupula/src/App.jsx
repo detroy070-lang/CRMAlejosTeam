@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { initializeApp } from "firebase/app";
-import { getDatabase, ref as rtdbRef, onValue as rtdbOnValue, set as rtdbSet, onDisconnect as rtdbOnDisconnect } from "firebase/database";
+import { getDatabase, ref as rtdbRef, onValue as rtdbOnValue, set as rtdbSet, onDisconnect as rtdbOnDisconnect, update as rtdbUpdate, get as rtdbGet } from "firebase/database";
 import { io } from "socket.io-client";
 
 // ── Conexión real y compartida a Firebase Realtime Database ──
@@ -261,12 +261,12 @@ const FONT_MONO = "'JetBrains Mono', 'Consolas', monospace";
 // Cristian ya no es parte del equipo (dado de baja el 2026-09-02) — se eliminó por completo,
 // incluyendo su usuario y contraseña. No lo vuelvas a agregar aquí.
 const USUARIOS_REALES = [
-  { id: "corleone1", usuario: "Corleone1", password: "CAMBIAR_ESTA_CLAVE", nombre: "Corleone", rol: "lider", puntos: 0, nivel: 1 },
-  { id: "paris2", usuario: "Paris2", password: "CAMBIAR_ESTA_CLAVE", nombre: "Paris", rol: "agente", puntos: 340, nivel: 3 },
-  { id: "marcus3", usuario: "Marcus3", password: "CAMBIAR_ESTA_CLAVE", nombre: "Marcus", rol: "agente", puntos: 510, nivel: 5 },
-  { id: "kevinhr", usuario: "KevinHR", password: "CAMBIAR_ESTA_CLAVE", nombre: "Kevin", rol: "agente", puntos: 190, nivel: 2 },
-  { id: "lucas5", usuario: "Lucas5", password: "CAMBIAR_ESTA_CLAVE", nombre: "Lucas", rol: "agente", puntos: 420, nivel: 4 },
-  { id: "valentina6", usuario: "Valentina6", password: "CAMBIAR_ESTA_CLAVE", nombre: "Valentina", rol: "agente", puntos: 0, nivel: 1 },
+  { id: "corleone1", usuario: "Corleone1", password: null, nombre: "Corleone", rol: "lider", puntos: 0, nivel: 1 },
+  { id: "paris2", usuario: "Paris2", password: null, nombre: "Paris", rol: "agente", puntos: 340, nivel: 3 },
+  { id: "marcus3", usuario: "Marcus3", password: null, nombre: "Marcus", rol: "agente", puntos: 510, nivel: 5 },
+  { id: "kevinhr", usuario: "KevinHR", password: null, nombre: "Kevin", rol: "agente", puntos: 190, nivel: 2 },
+  { id: "lucas5", usuario: "Lucas5", password: null, nombre: "Lucas", rol: "agente", puntos: 420, nivel: 4 },
+  { id: "valentina6", usuario: "Valentina6", password: null, nombre: "Valentina", rol: "agente", puntos: 0, nivel: 1 },
 ];
 
 // Nombres históricos de personas que ya no están en el equipo, para que registros
@@ -556,6 +556,163 @@ async function fetchData(key) {
   } catch (e) {}
   return null;
 }
+
+// ── Guardado por registro (2026-12) ──
+// Antes cada lista (candidatos, tareas, usuarios, chat...) se guardaba ENTERA en una sola clave:
+// si dos personas guardaban casi al mismo tiempo, la última borraba el cambio de la otra.
+// Ahora cada registro vive en su propia ruta dentro de "<clave>_reg/<id>", y al guardar solo se
+// escriben los registros que de verdad cambiaron (o se borran los que se quitaron). Así, si Paris
+// edita un candidato y Marcus otro al mismo tiempo, los dos cambios quedan guardados.
+// Cada registro se guarda como texto JSON (campo "d") para que nulls y listas vacías no se pierdan,
+// junto con su posición en la lista (campo "o"), para mantener el mismo orden de siempre.
+// La clave vieja (la lista entera) NO se borra: queda como respaldo del día de la migración.
+const COLECCIONES = {
+  users: { orden: "asc", idDe: (r) => r.id },
+  candidatos: { orden: "desc", idDe: (r) => r.id },
+  tareas: { orden: "desc", idDe: (r) => r.id },
+  chat_mensajes: { orden: "asc", idDe: (r) => r.id },
+  chat_archivo: { orden: "asc", idDe: (r) => r.id },
+};
+// Firebase no acepta . # $ [ ] / en las claves de ruta.
+function claveSegura(id) { return String(id).replace(/[.#$[\]/]/g, "_"); }
+function rutaReg(nombre) { return `${k(nombre)}_reg`; }
+
+// Convierte lo guardado en Firebase ({ id: { d, o } }) en la lista ordenada que usa la app.
+function regALista(nombre, valor) {
+  if (!valor) return [];
+  const desc = COLECCIONES[nombre].orden === "desc";
+  return Object.values(valor)
+    .filter((x) => x && typeof x.d === "string")
+    .map((x) => { try { return { r: JSON.parse(x.d), o: x.o || 0 }; } catch (e) { return null; } })
+    .filter(Boolean)
+    .sort((a, b) => (desc ? b.o - a.o : a.o - b.o))
+    .map((x) => x.r);
+}
+function regAObjeto(valor) {
+  const out = {};
+  if (!valor) return out;
+  for (const x of Object.values(valor)) {
+    if (!x || typeof x.d !== "string") continue;
+    try { out[x.k] = JSON.parse(x.d); } catch (e) {}
+  }
+  return out;
+}
+
+// Posición de cada registro (id → o), para conservar el orden al reescribir uno solo.
+const ORDEN_REG = {};
+// Registros que acaban de llegar de otra persona (id → hora). Ver escribirLista().
+const LLEGADAS_REMOTAS = {};
+const VENTANA_REMOTA_MS = 15000;
+// Lo último que ESTA pantalla escribió en cada registro, para no confundirlo con un cambio ajeno.
+const ESCRITURAS_PROPIAS = {};
+
+function recordarOrden(nombre, valor) {
+  const mapa = (ORDEN_REG[nombre] = ORDEN_REG[nombre] || {});
+  if (!valor) return;
+  for (const [clave, x] of Object.entries(valor)) if (x) mapa[clave] = x.o || 0;
+}
+
+// Escribe en Firebase SOLO los registros de "siguiente" que cambiaron respecto de "actual".
+// Protección extra: si un registro llegó de otra persona hace menos de 15 segundos y esta
+// pantalla todavía no lo había visto, no se pisa ni se borra (evita revertir su cambio).
+function escribirLista(nombre, actual, siguiente) {
+  const { idDe, orden } = COLECCIONES[nombre];
+  const mapaOrden = (ORDEN_REG[nombre] = ORDEN_REG[nombre] || {});
+  const remotas = LLEGADAS_REMOTAS[nombre] || {};
+  const propias = (ESCRITURAS_PROPIAS[nombre] = ESCRITURAS_PROPIAS[nombre] || {});
+  const ahora = Date.now();
+  // Llegó de otra persona hace poco y esta pantalla aún tenía la versión anterior: no se pisa.
+  const pisariaRemoto = (clave, texto) => {
+    const r = remotas[clave];
+    return r && ahora - r.ts < VENTANA_REMOTA_MS && r.anterior !== undefined && r.anterior === texto;
+  };
+  // Lo creó otra persona hace poco y esta pantalla nunca lo vio: no se borra.
+  const borrariaNuevoRemoto = (clave) => {
+    const r = remotas[clave];
+    return r && ahora - r.ts < VENTANA_REMOTA_MS && r.anterior === undefined;
+  };
+  const antes = new Map((actual || []).map((r) => [claveSegura(idDe(r)), JSON.stringify(r)]));
+  const cambios = {};
+  const base = ahora * 1000;
+  (siguiente || []).forEach((r, i) => {
+    const clave = claveSegura(idDe(r));
+    const texto = JSON.stringify(r);
+    if (antes.get(clave) === texto) return;
+    if (pisariaRemoto(clave, texto)) return;
+    if (mapaOrden[clave] === undefined) mapaOrden[clave] = orden === "desc" ? base - i : base + i;
+    cambios[clave] = { d: texto, o: mapaOrden[clave] };
+    propias[clave] = texto;
+  });
+  const quedan = new Set((siguiente || []).map((r) => claveSegura(idDe(r))));
+  for (const clave of antes.keys()) {
+    if (!quedan.has(clave) && !borrariaNuevoRemoto(clave)) { cambios[clave] = null; delete mapaOrden[clave]; propias[clave] = null; }
+  }
+  if (Object.keys(cambios).length === 0) return Promise.resolve();
+  return rtdbUpdate(rtdbRef(rtdb, rutaReg(nombre)), cambios).catch(() => {});
+}
+
+// Igual que escribirLista, pero para objetos por clave (asistencia: una entrada por día).
+function escribirObjeto(nombre, actual, siguiente) {
+  const cambios = {};
+  const a = actual || {}, s = siguiente || {};
+  for (const [clave, valor] of Object.entries(s)) {
+    if (JSON.stringify(a[clave]) !== JSON.stringify(valor)) cambios[claveSegura(clave)] = { k: clave, d: JSON.stringify(valor) };
+  }
+  for (const clave of Object.keys(a)) if (!(clave in s)) cambios[claveSegura(clave)] = null;
+  if (Object.keys(cambios).length === 0) return Promise.resolve();
+  return rtdbUpdate(rtdbRef(rtdb, rutaReg(nombre)), cambios).catch(() => {});
+}
+
+// Primera vez: si la colección por registro está vacía, se copia la lista vieja (o la semilla).
+async function cargarLista(nombre, seedFn) {
+  try {
+    const snap = await rtdbGet(rtdbRef(rtdb, rutaReg(nombre)));
+    if (snap.exists()) { recordarOrden(nombre, snap.val()); return regALista(nombre, snap.val()); }
+  } catch (e) {}
+  const vieja = await loadOrSeed(k(nombre), seedFn);
+  const lista = Array.isArray(vieja) ? vieja : [];
+  const { idDe, orden } = COLECCIONES[nombre];
+  const todo = {};
+  lista.forEach((r, i) => { todo[claveSegura(idDe(r))] = { d: JSON.stringify(r), o: orden === "desc" ? lista.length - i : i }; });
+  if (Object.keys(todo).length) { try { await rtdbUpdate(rtdbRef(rtdb, rutaReg(nombre)), todo); } catch (e) {} }
+  recordarOrden(nombre, todo);
+  return lista;
+}
+async function cargarObjeto(nombre, seedFn) {
+  try {
+    const snap = await rtdbGet(rtdbRef(rtdb, rutaReg(nombre)));
+    if (snap.exists()) return regAObjeto(snap.val());
+  } catch (e) {}
+  const viejo = await loadOrSeed(k(nombre), seedFn);
+  const obj = viejo && typeof viejo === "object" ? viejo : {};
+  const todo = {};
+  for (const [clave, valor] of Object.entries(obj)) todo[claveSegura(clave)] = { k: clave, d: JSON.stringify(valor) };
+  if (Object.keys(todo).length) { try { await rtdbUpdate(rtdbRef(rtdb, rutaReg(nombre)), todo); } catch (e) {} }
+  return obj;
+}
+
+// Escucha en tiempo real una colección y anota qué registros cambiaron por otra persona.
+function escucharLista(nombre, onLista) {
+  let previo = null;
+  return rtdbEscuchar(rutaReg(nombre), (valor) => {
+    const remotas = (LLEGADAS_REMOTAS[nombre] = LLEGADAS_REMOTAS[nombre] || {});
+    const propias = (ESCRITURAS_PROPIAS[nombre] = ESCRITURAS_PROPIAS[nombre] || {});
+    const ahora = Date.now();
+    if (previo && valor) {
+      for (const [clave, x] of Object.entries(valor)) {
+        if (!x) continue;
+        const anterior = previo[clave] ? previo[clave].d : undefined;
+        if (anterior !== x.d && propias[clave] !== x.d) remotas[clave] = { ts: ahora, anterior };
+      }
+    }
+    previo = valor || {};
+    recordarOrden(nombre, valor);
+    onLista(regALista(nombre, valor));
+  });
+}
+function escucharObjeto(nombre, onObjeto) {
+  return rtdbEscuchar(rutaReg(nombre), (valor) => onObjeto(regAObjeto(valor)));
+}
 function GlobalStyle() {
   return (
     <style>{`
@@ -825,7 +982,8 @@ function LoginScreen({ users, onLogin }) {
 
   const submit = () => {
     if (!usuario.trim() || !password.trim()) { setError("Ingresa usuario y contraseña."); return; }
-    const found = users.find((u) => u.usuario.toLowerCase() === usuario.trim().toLowerCase() && u.password === password);
+    // Las contraseñas las crea el líder en la sección "Usuarios" y viven en la base de datos, no en el código.
+    const found = users.find((u) => !u.desactivado && u.password && u.usuario.toLowerCase() === usuario.trim().toLowerCase() && u.password === password);
     setScanning(true); setStatus("ESCANEANDO IDENTIDAD..."); setError("");
     setTimeout(() => setStatus(found ? "IDENTIDAD VERIFICADA" : "ACCESO DENEGADO"), 900);
     setTimeout(() => {
@@ -921,7 +1079,7 @@ function Sidebar({ user, active, setActive, onLogout, isMobile, abierto, onCerra
     { id: "candidatos", label: "Candidatos" }, { id: "comisiones", label: "Comisiones" }, { id: "tareas", label: "Tareas" },
     { id: "ranking", label: "Ranking" }, { id: "equipo", label: "Equipo" }, { id: "chat", label: "Chat" },
     { id: "cupulaai", label: "Cúpula AI" }, { id: "juego", label: "Cúpula Games" },
-    { id: "papelera", label: "Papelera" },
+    { id: "papelera", label: "Papelera" }, { id: "usuarios", label: "Usuarios" },
   ];
   const itemsAgente = [
     { id: "dashboard", label: "Dashboard" }, { id: "trafico", label: "Tráfico" },
@@ -7953,6 +8111,88 @@ function ChatView({ user, mensajes, mensajesArchivo, chatConfig, onEnviar, onCam
   );
 }
 
+
+// ── Usuarios (solo líder): aquí el líder crea los usuarios y contraseñas que entrega a su equipo.
+// No usa correo: cada persona entra con el usuario y la contraseña que se le asignen aquí.
+function UsuariosView({ usuarios, yo, onUpdateUsuarios }) {
+  const vacio = { usuario: "", nombre: "", password: "", rol: "agente" };
+  const [nuevo, setNuevo] = useState(vacio);
+  const [error, setError] = useState("");
+  const [claves, setClaves] = useState({});
+  const campo = {
+    background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, color: COLORS.white,
+    padding: "8px 10px", fontFamily: FONT_BODY, fontSize: 14, minWidth: 0,
+  };
+  const existe = (u) => usuarios.some((x) => x.usuario.toLowerCase() === u.trim().toLowerCase());
+
+  const crear = () => {
+    setError("");
+    const usuario = nuevo.usuario.trim(), nombre = nuevo.nombre.trim(), password = nuevo.password.trim();
+    if (!usuario || !nombre || !password) return setError("Llena usuario, nombre y contraseña.");
+    if (/\s/.test(usuario)) return setError("El usuario no puede tener espacios.");
+    if (existe(usuario)) return setError("Ese usuario ya existe.");
+    const id = usuario.toLowerCase().replace(/[^a-z0-9]/g, "") + "_" + Date.now().toString(36);
+    onUpdateUsuarios([...usuarios, { id, usuario, password, nombre, rol: nuevo.rol, puntos: 0, nivel: 1 }]);
+    setNuevo(vacio);
+  };
+  const cambiar = (id, cambios) => onUpdateUsuarios(usuarios.map((u) => (u.id === id ? { ...u, ...cambios } : u)));
+  const guardarClave = (id) => {
+    const c = (claves[id] || "").trim();
+    if (!c) return;
+    cambiar(id, { password: c });
+    setClaves({ ...claves, [id]: "" });
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+      <SectionTitle>Usuarios</SectionTitle>
+      <Card>
+        <div style={{ color: COLORS.white, fontWeight: 700, marginBottom: 10 }}>Crear usuario</div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          <input style={campo} placeholder="Usuario" value={nuevo.usuario} onChange={(e) => setNuevo({ ...nuevo, usuario: e.target.value })} />
+          <input style={campo} placeholder="Nombre" value={nuevo.nombre} onChange={(e) => setNuevo({ ...nuevo, nombre: e.target.value })} />
+          <input style={campo} placeholder="Contraseña" value={nuevo.password} onChange={(e) => setNuevo({ ...nuevo, password: e.target.value })} />
+          <select style={campo} value={nuevo.rol} onChange={(e) => setNuevo({ ...nuevo, rol: e.target.value })}>
+            <option value="agente">Agente</option>
+            <option value="lider">Líder</option>
+          </select>
+          <NeonButton active onClick={crear}>Crear</NeonButton>
+        </div>
+        {error && <div style={{ color: COLORS.neonRed, marginTop: 8, fontSize: 13 }}>{error}</div>}
+      </Card>
+      <Card>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {usuarios.map((u) => (
+            <div key={u.id} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, paddingBottom: 10, borderBottom: `1px solid ${COLORS.border}` }}>
+              <div style={{ minWidth: 160, flex: "1 1 160px" }}>
+                <div style={{ color: u.desactivado ? COLORS.textMuted : COLORS.white, fontWeight: 700 }}>{u.nombre}</div>
+                <div style={{ color: COLORS.textMuted, fontFamily: FONT_MONO, fontSize: 12 }}>
+                  {u.usuario} · {u.rol === "lider" ? "Líder" : "Agente"}{u.desactivado ? " · desactivado" : ""}{!u.password ? " · sin contraseña" : ""}
+                </div>
+              </div>
+              <input style={{ ...campo, width: 170 }} placeholder="Nueva contraseña" value={claves[u.id] || ""} onChange={(e) => setClaves({ ...claves, [u.id]: e.target.value })} />
+              <NeonButton small onClick={() => guardarClave(u.id)}>Cambiar contraseña</NeonButton>
+              {u.id !== yo.id && (
+                <>
+                  <NeonButton small onClick={() => cambiar(u.id, { rol: u.rol === "lider" ? "agente" : "lider" })}>
+                    {u.rol === "lider" ? "Hacer agente" : "Hacer líder"}
+                  </NeonButton>
+                  <NeonButton small onClick={() => cambiar(u.id, { desactivado: !u.desactivado })}>
+                    {u.desactivado ? "Activar" : "Desactivar"}
+                  </NeonButton>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+        <div style={{ color: COLORS.textMuted, fontSize: 12, marginTop: 10 }}>
+          Desactivar saca a la persona del sistema sin borrar sus candidatos, tareas ni puntos.
+        </div>
+      </Card>
+    </div>
+  );
+}
+
 export default function LaCupula() {
   const [users, setUsers] = useState(null);
   const [candidatos, setCandidatos] = useState(null);
@@ -7966,12 +8206,19 @@ export default function LaCupula() {
   const [session, setSession] = useState(null);
   const [active, setActive] = useState("dashboard");
   const [loading, setLoading] = useState(true);
+  // Última versión conocida de cada lista, para saber qué registros cambió cada guardado.
+  const usersRef = useRef(null);
+  const candidatosRef = useRef(null);
+  const tareasRef = useRef(null);
+  const mensajesRef = useRef(null);
+  const archivoRef = useRef(null);
+  const asistenciaRef = useRef(null);
 
   useEffect(() => {
     (async () => {
-      let u = await loadOrSeed(k("users"), seedUsers);
-      const c = await loadOrSeed(k("candidatos"), seedCandidatos);
-      let t = await loadOrSeed(k("tareas"), seedTareas);
+      let u = await cargarLista("users", seedUsers);
+      const c = await cargarLista("candidatos", seedCandidatos);
+      let t = await cargarLista("tareas", seedTareas);
 
       // Migración de una sola vez (2026-09-02): Cristian salió del equipo. Se elimina su usuario
       // y contraseña por completo (ya no podrá loguearse), se le saca del reparto de leads y de
@@ -7980,10 +8227,11 @@ export default function LaCupula() {
       // Los candidatos que ya tenía asignados se dejan tal cual, sin reasignar (así se pidió).
       const migracionHecha = await fetchData(k("migracion_baja_cristian"));
       if (!migracionHecha) {
-        u = u.filter((usr) => usr.id !== "cristian4").map((usr) => ({ ...usr, puntos: 0, nivel: 1 }));
-        t = t.filter((tarea) => tarea.asignadoA !== "cristian4");
-        await saveData(k("users"), u);
-        await saveData(k("tareas"), t);
+        const u2 = u.filter((usr) => usr.id !== "cristian4").map((usr) => ({ ...usr, puntos: 0, nivel: 1 }));
+        const t2 = t.filter((tarea) => tarea.asignadoA !== "cristian4");
+        await escribirLista("users", u, u2);
+        await escribirLista("tareas", t, t2);
+        u = u2; t = t2;
         await saveData(k("migracion_baja_cristian"), true);
       }
 
@@ -7995,21 +8243,22 @@ export default function LaCupula() {
       if (!migracionAltaValentina) {
         if (!u.find((usr) => usr.id === "valentina6")) {
           const valentina = USUARIOS_REALES.find((usr) => usr.id === "valentina6");
-          if (valentina) u = [...u, valentina];
+          if (valentina) { const u2 = [...u, valentina]; await escribirLista("users", u, u2); u = u2; }
         }
-        await saveData(k("users"), u);
         await saveData(k("migracion_alta_valentina"), true);
       }
 
-      let m = await loadOrSeed(k("chat_mensajes"), seedChatMensajes);
+      let m = await cargarLista("chat_mensajes", seedChatMensajes);
       // Poda automática: los mensajes normales se borran cada 24 horas.
       const mPodado = m.filter((msg) => Date.now() - msg.ts < VEINTICUATRO_HORAS_MS);
-      if (mPodado.length !== m.length) { await saveData(k("chat_mensajes"), mPodado); }
+      if (mPodado.length !== m.length) { await escribirLista("chat_mensajes", m, mPodado); }
       m = mPodado;
-      const ma = await loadOrSeed(k("chat_archivo"), () => []);
+      const ma = await cargarLista("chat_archivo", () => []);
       const cfg = await loadOrSeed(k("chat_config"), seedChatConfig);
       const p = await loadOrSeed(k("puntero"), seedPuntero);
-      const asis = await loadOrSeed(k("asistencia"), () => ({}));
+      const asis = await cargarObjeto("asistencia", () => ({}));
+      usersRef.current = u; candidatosRef.current = c; tareasRef.current = t;
+      mensajesRef.current = m; archivoRef.current = ma; asistenciaRef.current = asis;
       setUsers(u); setCandidatos(c); setTareas(t); setMensajes(m); setMensajesArchivo(ma); setChatConfig(cfg); setPuntero(p); setAsistencia(asis); setLoading(false);
 
       // Restaura la sesión guardada (si no ha expirado) para no tener que loguearse
@@ -8019,7 +8268,7 @@ export default function LaCupula() {
         if (raw) {
           const guardada = JSON.parse(raw);
           if (guardada && Date.now() - guardada.ts < SESION_DURACION_MS) {
-            const usuarioGuardado = u.find((usr) => usr.id === guardada.userId);
+            const usuarioGuardado = u.find((usr) => usr.id === guardada.userId && !usr.desactivado);
             if (usuarioGuardado) setSession(usuarioGuardado);
           } else {
             window.localStorage.removeItem(SESION_STORAGE_KEY);
@@ -8036,27 +8285,45 @@ export default function LaCupula() {
     try { window.localStorage.setItem(SESION_STORAGE_KEY, JSON.stringify({ userId: session.id, ts: Date.now() })); } catch (e) {}
     const id = setInterval(async () => {
       try { window.localStorage.setItem(SESION_STORAGE_KEY, JSON.stringify({ userId: session.id, ts: Date.now() })); } catch (e) {}
-      const m = await fetchData(k("chat_mensajes"));
-      if (m) setMensajes(m.filter((msg) => Date.now() - msg.ts < VEINTICUATRO_HORAS_MS));
-      const ma = await fetchData(k("chat_archivo"));
-      if (ma) setMensajesArchivo(ma);
+      // Candidatos, tareas, usuarios, chat y asistencia ya llegan en tiempo real (ver el efecto
+      // de abajo, con escucharLista). Aquí solo quedan los dos valores sueltos.
       const cfg = await fetchData(k("chat_config"));
       if (cfg) setChatConfig(cfg);
-      const asis = await fetchData(k("asistencia"));
-      if (asis) setAsistencia(asis);
-      // Estos son los que hacen que Tráfico/Candidatos/Tareas se vean en tiempo real
-      // entre el líder y los agentes, no solo en el celular donde se hizo el cambio.
-      const c = await fetchData(k("candidatos"));
-      if (c) setCandidatos(c);
-      const t = await fetchData(k("tareas"));
-      if (t) setTareas(t);
-      const u = await fetchData(k("users"));
-      if (u) setUsers(u);
       const p = await fetchData(k("puntero"));
       if (p !== null && p !== undefined) setPuntero(p);
     }, 4000);
     return () => clearInterval(id);
   }, [session]);
+
+  // Tiempo real por registro: cada cambio de cualquier persona llega solo a esta pantalla.
+  useEffect(() => {
+    if (!session) return;
+    const off = [
+      escucharLista("candidatos", (l) => { candidatosRef.current = l; setCandidatos(l); }),
+      escucharLista("tareas", (l) => { tareasRef.current = l; setTareas(l); }),
+      escucharLista("users", (l) => {
+        usersRef.current = l; setUsers(l);
+        setSession((s) => (s ? l.find((x) => x.id === s.id) || s : s));
+      }),
+      escucharLista("chat_mensajes", (l) => {
+        const vivos = l.filter((msg) => Date.now() - msg.ts < VEINTICUATRO_HORAS_MS);
+        mensajesRef.current = vivos; setMensajes(vivos);
+      }),
+      escucharLista("chat_archivo", (l) => { archivoRef.current = l; setMensajesArchivo(l); }),
+      escucharObjeto("asistencia", (o) => { asistenciaRef.current = o; setAsistencia(o); }),
+    ];
+    return () => off.forEach((f) => f && f());
+  }, [session?.id]);
+
+  // Si el líder desactiva o borra a alguien, esa persona sale de la sesión.
+  useEffect(() => {
+    if (!session || !users) return;
+    const yo = users.find((x) => x.id === session.id);
+    if (!yo || yo.desactivado) {
+      setSession(null);
+      try { window.localStorage.removeItem(SESION_STORAGE_KEY); } catch (e) {}
+    }
+  }, [users, session?.id]);
 
   const handleLogin = (u) => {
     setSession(u);
@@ -8066,43 +8333,49 @@ export default function LaCupula() {
     setSession(null); setActive("dashboard");
     try { window.localStorage.removeItem(SESION_STORAGE_KEY); } catch (e) {}
   };
-  const updateCandidatos = useCallback((next) => { setCandidatos(next); saveData(k("candidatos"), next); }, []);
+  // Cada "update" guarda solo los registros que cambiaron (ver escribirLista).
+  const updateCandidatos = useCallback((next) => {
+    escribirLista("candidatos", candidatosRef.current, next); candidatosRef.current = next; setCandidatos(next);
+  }, []);
   const updatePuntero = useCallback((next) => { setPuntero(next); saveData(k("puntero"), next); }, []);
-  const updateTareas = useCallback((next) => { setTareas(next); saveData(k("tareas"), next); }, []);
+  const updateTareas = useCallback((next) => {
+    escribirLista("tareas", tareasRef.current, next); tareasRef.current = next; setTareas(next);
+  }, []);
   const updateUsers = useCallback((next) => {
-    setUsers(next); saveData(k("users"), next);
+    escribirLista("users", usersRef.current, next); usersRef.current = next; setUsers(next);
     setSession((s) => (s ? next.find((u) => u.id === s.id) || s : s));
   }, []);
   const enviarMensaje = useCallback((msg) => {
-    setMensajes((prev) => {
-      const podado = prev.filter((m) => Date.now() - m.ts < VEINTICUATRO_HORAS_MS);
-      const next = [...podado, msg];
-      saveData(k("chat_mensajes"), next);
-      return next;
-    });
+    const prev = mensajesRef.current || [];
+    const podado = prev.filter((m) => Date.now() - m.ts < VEINTICUATRO_HORAS_MS);
+    const next = [...podado, msg];
+    escribirLista("chat_mensajes", prev, next); mensajesRef.current = next; setMensajes(next);
   }, []);
   const cambiarModoChat = useCallback((modo) => {
     const next = { modo }; setChatConfig(next); saveData(k("chat_config"), next);
   }, []);
+  // Las pantallas normales solo ven a los usuarios activos; al guardar se conservan los desactivados.
+  const updateUsersActivos = useCallback((next) => {
+    const ids = new Set(next.map((u) => u.id));
+    updateUsers([...next, ...(usersRef.current || []).filter((u) => u.desactivado && !ids.has(u.id))]);
+  }, [updateUsers]);
   const guardarEnArchivo = useCallback((msg) => {
-    setMensajesArchivo((prev) => {
-      if (prev.some((m) => m.id === msg.id)) return prev; // ya archivado
-      const next = [...prev, msg];
-      saveData(k("chat_archivo"), next);
-      return next;
-    });
+    const prev = archivoRef.current || [];
+    if (prev.some((m) => m.id === msg.id)) return; // ya archivado
+    const next = [...prev, msg];
+    escribirLista("chat_archivo", prev, next); archivoRef.current = next; setMensajesArchivo(next);
   }, []);
   const eliminarDelArchivo = useCallback((id) => {
-    setMensajesArchivo((prev) => {
-      const next = prev.filter((m) => m.id !== id);
-      saveData(k("chat_archivo"), next);
-      return next;
-    });
+    const prev = archivoRef.current || [];
+    const next = prev.filter((m) => m.id !== id);
+    escribirLista("chat_archivo", prev, next); archivoRef.current = next; setMensajesArchivo(next);
   }, []);
   const ajustarPuntos = useCallback((userId, delta) => {
-    updateUsers(users.map((u) => (u.id === userId ? { ...u, puntos: Math.max(0, u.puntos + delta) } : u)));
-  }, [users, updateUsers]);
-  const updateAsistencia = useCallback((next) => { setAsistencia(next); saveData(k("asistencia"), next); }, []);
+    updateUsers((usersRef.current || []).map((u) => (u.id === userId ? { ...u, puntos: Math.max(0, u.puntos + delta) } : u)));
+  }, [updateUsers]);
+  const updateAsistencia = useCallback((next) => {
+    escribirObjeto("asistencia", asistenciaRef.current, next); asistenciaRef.current = next; setAsistencia(next);
+  }, []);
 
   // IMPORTANTE: estos hooks deben llamarse SIEMPRE, en todos los renders,
   // por eso van antes de cualquier "return" condicional (loading, !session, etc.)
@@ -8138,9 +8411,10 @@ export default function LaCupula() {
   }
 
   if (!session) return <LoginScreen users={users} onLogin={handleLogin} />;
+  const usuariosActivos = (users || []).filter((u) => !u.desactivado);
 
   if (active === "equipo") {
-    return <CanchaEquipo usuarios={users} onVolver={() => setActive("dashboard")} />;
+    return <CanchaEquipo usuarios={usuariosActivos} onVolver={() => setActive("dashboard")} />;
   }
 
   return (
@@ -8167,13 +8441,13 @@ export default function LaCupula() {
         mensajesNoLeidos={mensajesNoLeidos}
       />
       <div style={{ flex: 1, padding: isMobile ? "16px" : "28px 32px", overflowY: "auto", minWidth: 0, boxSizing: "border-box" }}>
-        {active === "dashboard" && session.rol === "lider" && <DashboardLider candidatos={candidatos} tareas={tareas} usuarios={users} />}
+        {active === "dashboard" && session.rol === "lider" && <DashboardLider candidatos={candidatos} tareas={tareas} usuarios={usuariosActivos} />}
         {active === "dashboard" && session.rol === "agente" && <DashboardAgente user={session} tareas={tareas} candidatos={candidatos} />}
-        {active === "trafico" && <TraficoView user={session} candidatos={candidatos} onUpdate={updateCandidatos} esLider={session.rol === "lider"} usuarios={users} onUpdateUsuarios={updateUsers} />}
+        {active === "trafico" && <TraficoView user={session} candidatos={candidatos} onUpdate={updateCandidatos} esLider={session.rol === "lider"} usuarios={usuariosActivos} onUpdateUsuarios={updateUsersActivos} />}
         {active === "importar" && session.rol === "lider" && (
           <ImportarContactosView
             candidatos={candidatos} onUpdateCandidatos={updateCandidatos} puntero={puntero} onUpdatePuntero={updatePuntero}
-            usuarios={users} asistenciaHoy={asistencia[todayStr()] || null}
+            usuarios={usuariosActivos} asistenciaHoy={asistencia[todayStr()] || null}
             ultimaImportacion={ultimaImportacion}
             onImportado={(ids) => setUltimaImportacion({ ids, ts: Date.now() })}
             onDeshacerImportacion={() => {
@@ -8183,15 +8457,16 @@ export default function LaCupula() {
             }}
           />
         )}
-        {active === "asistencia" && session.rol === "lider" && <AsistenciaView usuarios={users} asistencia={asistencia} onUpdateAsistencia={updateAsistencia} onUpdateUsuarios={updateUsers} />}
-        {active === "candidatos" && <CandidatosView user={session} candidatos={candidatos} onUpdate={updateCandidatos} usuarios={users} onUpdateUsuarios={updateUsers} />}
-        {active === "comisiones" && <ComisionesView user={session} candidatos={candidatos} usuarios={users} onUpdate={updateCandidatos} />}
-        {active === "tareas" && <TareasView user={session} tareas={tareas} onUpdate={updateTareas} usuarios={users} onUpdateUsuarios={updateUsers} />}
-        {active === "ranking" && <RankingView usuarios={users} esLider={session.rol === "lider"} onAjustarPuntos={ajustarPuntos} />}
+        {active === "asistencia" && session.rol === "lider" && <AsistenciaView usuarios={usuariosActivos} asistencia={asistencia} onUpdateAsistencia={updateAsistencia} onUpdateUsuarios={updateUsersActivos} />}
+        {active === "candidatos" && <CandidatosView user={session} candidatos={candidatos} onUpdate={updateCandidatos} usuarios={usuariosActivos} onUpdateUsuarios={updateUsersActivos} />}
+        {active === "comisiones" && <ComisionesView user={session} candidatos={candidatos} usuarios={usuariosActivos} onUpdate={updateCandidatos} />}
+        {active === "tareas" && <TareasView user={session} tareas={tareas} onUpdate={updateTareas} usuarios={usuariosActivos} onUpdateUsuarios={updateUsersActivos} />}
+        {active === "ranking" && <RankingView usuarios={usuariosActivos} esLider={session.rol === "lider"} onAjustarPuntos={ajustarPuntos} />}
         {active === "chat" && <ChatView user={session} mensajes={mensajes} mensajesArchivo={mensajesArchivo} chatConfig={chatConfig} onEnviar={enviarMensaje} onCambiarModo={cambiarModoChat} onGuardarArchivo={guardarEnArchivo} onEliminarArchivo={eliminarDelArchivo} />}
         {active === "cupulaai" && <CupulaAIView user={session} />}
         {active === "juego" && <CupulaGamesView user={session} />}
         {active === "papelera" && session.rol === "lider" && <PapeleraView candidatos={candidatos} onUpdate={updateCandidatos} />}
+        {active === "usuarios" && session.rol === "lider" && <UsuariosView usuarios={users} yo={session} onUpdateUsuarios={updateUsers} />}
       </div>
     </div>
   );
