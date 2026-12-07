@@ -6,7 +6,7 @@ CRM del equipo (líder y agentes). Toda la interfaz está en español.
 
 - React + Vite (interfaz)
 - Supabase (base de datos e inicio de sesión), próximamente
-- Vercel (alojamiento, se despliega desde este repositorio)
+- Render (alojamiento como sitio estático, se despliega desde `main`)
 
 ## Desarrollo local
 
