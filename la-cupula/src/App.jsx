@@ -318,16 +318,21 @@ const RESULTADOS_FINALES = [
 
 const CUOTA_DIARIA_ENTREVISTA = 3;
 
-// Orden de asignación por "likes" — así se reparten los contactos que llegan por Telegram
-const ORDEN_ASIGNACION = ["corleone1", "paris2", "marcus3", "kevinhr", "lucas5", "valentina6"];
+// Orden de asignación: así se reparten los contactos que llegan por Telegram.
+// Antes era una lista fija de ids escrita en el código; ahora sale de los usuarios activos:
+// los agentes en el orden en que se crearon (el líder dirige y no recibe contactos).
+function ordenAsignacion(usuarios) {
+  return (usuarios || []).filter((u) => u.rol === "agente" && !u.desactivado).map((u) => u.id);
+}
 
 // Reparte "cantidad" contactos siguiendo el orden FIJO del equipo completo (nunca cambia),
 // saltándose a quien no esté presente hoy sin perder su lugar en la fila. Así, el reparto
 // siempre continúa igual sin importar qué combinación de gente falte un día u otro —
-// el número "puntero" siempre significa lo mismo (una posición en ORDEN_ASIGNACION),
+// el número "puntero" siempre significa lo mismo (una posición en el orden de asignación),
 // nunca una posición dentro de una lista de "presentes" que cambia de tamaño.
-function calcularSiguientesAsignaciones(cantidad, punteroInicial, asistenciaHoy) {
+function calcularSiguientesAsignaciones(cantidad, punteroInicial, asistenciaHoy, ORDEN_ASIGNACION) {
   const asignaciones = [];
+  if (!ORDEN_ASIGNACION || ORDEN_ASIGNACION.length === 0) return { asignaciones, nuevoPuntero: 0 };
   let p = Number(punteroInicial) || 0;
   let vueltas = 0;
   const maxVueltas = ORDEN_ASIGNACION.length * (cantidad + 2) + 20; // límite de seguridad
@@ -534,7 +539,7 @@ function seedTareas() {
 
 function seedChatConfig() { return { modo: "abierto" }; }
 function seedChatMensajes() {
-  return [{ id: "m0", autorId: "corleone1", autorNombre: "Corleone", texto: "Bienvenidos a La Cúpula. Este es el canal general del equipo.", ts: Date.now() - 3600000 }];
+  return [{ id: "m0", autorId: "sistema", autorNombre: "La Cúpula", autorRol: "lider", texto: "Bienvenidos a La Cúpula. Este es el canal general del equipo.", ts: Date.now() - 3600000 }];
 }
 
 async function loadOrSeed(key, seedFn) {
@@ -1041,7 +1046,7 @@ function LoginScreen({ users, onLogin }) {
         </div>
         <div style={{ marginBottom: 16 }}>
           <label style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonRed, letterSpacing: 1.5 }}>USUARIO</label>
-          <input value={usuario} onChange={(e) => setUsuario(e.target.value)} placeholder="Corleone1, Paris2..."
+          <input value={usuario} onChange={(e) => setUsuario(e.target.value)} placeholder="Tu usuario"
             style={{ width: "100%", marginTop: 7, background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "11px 12px", color: COLORS.white, fontSize: 15, outline: "none", boxSizing: "border-box", fontFamily: FONT_BODY, fontWeight: 600 }} />
         </div>
         <div style={{ marginBottom: 24 }}>
@@ -1077,7 +1082,7 @@ function Sidebar({ user, active, setActive, onLogout, isMobile, abierto, onCerra
     { id: "importar", label: "Importar" },
     { id: "asistencia", label: "Asistencia" },
     { id: "candidatos", label: "Candidatos" }, { id: "comisiones", label: "Comisiones" }, { id: "tareas", label: "Tareas" },
-    { id: "ranking", label: "Ranking" }, { id: "equipo", label: "Equipo" }, { id: "chat", label: "Chat" },
+    { id: "ranking", label: "Ranking" }, { id: "chat", label: "Chat" },
     { id: "cupulaai", label: "Cúpula AI" }, { id: "juego", label: "Cúpula Games" },
     { id: "papelera", label: "Papelera" }, { id: "usuarios", label: "Usuarios" },
   ];
@@ -1085,7 +1090,7 @@ function Sidebar({ user, active, setActive, onLogout, isMobile, abierto, onCerra
     { id: "dashboard", label: "Dashboard" }, { id: "trafico", label: "Tráfico" },
     { id: "candidatos", label: "Candidatos" }, { id: "comisiones", label: "Comisiones" },
     { id: "tareas", label: "Mis tareas" }, { id: "ranking", label: "Ranking" },
-    { id: "equipo", label: "Equipo" }, { id: "chat", label: "Chat" },
+    { id: "chat", label: "Chat" },
     { id: "cupulaai", label: "Cúpula AI" }, { id: "juego", label: "Cúpula Games" },
   ];
   const items = user.rol === "lider" ? itemsLider : itemsAgente;
@@ -1746,6 +1751,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
   const [borradores, setBorradores] = useState(null); // null = aún no analizado
 
   const nombreDe = (id) => nombreUsuarioPorId(id, usuarios);
+  const ORDEN_ASIGNACION = ordenAsignacion(usuarios);
   const presentes = ORDEN_ASIGNACION.filter((id) => asistenciaHoy && asistenciaHoy[id]);
 
   // Último contacto importado (para saber en Telegram desde dónde seguir copiando).
@@ -1791,7 +1797,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
       setBorradores([]);
       return;
     }
-    const { asignaciones } = calcularSiguientesAsignaciones(parseados.length, puntero, asistenciaHoy);
+    const { asignaciones } = calcularSiguientesAsignaciones(parseados.length, puntero, asistenciaHoy, ORDEN_ASIGNACION);
     const conAsignacion = parseados.map((p, i) => ({ ...p, pais: p.pais || "", agenteId: asignaciones[i], key: "b" + i + "_" + Date.now() }));
     setBorradores(conAsignacion);
   };
@@ -1841,7 +1847,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
       documentos: [],
     }));
     onUpdateCandidatos([...nuevos, ...candidatos]);
-    const { nuevoPuntero } = calcularSiguientesAsignaciones(borradores.length, puntero, asistenciaHoy);
+    const { nuevoPuntero } = calcularSiguientesAsignaciones(borradores.length, puntero, asistenciaHoy, ORDEN_ASIGNACION);
     onUpdatePuntero(nuevoPuntero);
     onImportado(nuevos.map((n) => n.id));
     setBorradores(null);
@@ -1889,7 +1895,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
               {presentes.map((id) => nombreDe(id)).join(", ")}
             </div>
           </div>
-          <NeonButton small onClick={() => { if (window.confirm("¿Reiniciar el orden de reparto? El siguiente turno vuelve a empezar en Corleone. Esto NO borra candidatos ni nada más.")) onUpdatePuntero(0); }}>
+          <NeonButton small onClick={() => { if (window.confirm("¿Reiniciar el orden de reparto? El siguiente turno vuelve a empezar en el primer agente. Esto NO borra candidatos ni nada más.")) onUpdatePuntero(0); }}>
             Reiniciar orden de reparto
           </NeonButton>
         </div>
@@ -1912,7 +1918,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <NeonButton active onClick={analizar} disabled={!texto.trim()}>Analizar mensajes</NeonButton>
           <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted }}>
-            Siguiente en el orden de asignación: <span style={{ color: COLORS.neonRed }}>{nombreDe(calcularSiguientesAsignaciones(1, puntero, asistenciaHoy).asignaciones[0])}</span>
+            Siguiente en el orden de asignación: <span style={{ color: COLORS.neonRed }}>{nombreDe(calcularSiguientesAsignaciones(1, puntero, asistenciaHoy, ORDEN_ASIGNACION).asignaciones[0])}</span>
           </div>
         </div>
       </Card>
@@ -2076,7 +2082,7 @@ function ComentariosYDocumentos({ user, candidato, onActualizar }) {
 
   const enviarComentario = () => {
     if (!texto.trim()) return;
-    const nuevo = { id: "cm" + Date.now(), autorId: user.id, autorNombre: user.nombre, texto: texto.trim(), ts: Date.now() };
+    const nuevo = { id: "cm" + Date.now(), autorId: user.id, autorNombre: user.nombre, autorRol: user.rol, texto: texto.trim(), ts: Date.now() };
     onActualizar(candidato.id, "comentarios", [...comentarios, nuevo]);
     setTexto("");
   };
@@ -2128,7 +2134,7 @@ function ComentariosYDocumentos({ user, candidato, onActualizar }) {
           {comentarios.map((cm) => (
             <div key={cm.id} style={{ marginBottom: 8 }}>
               <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
-                <span style={{ fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, color: cm.autorId === "corleone1" ? COLORS.neonRed : COLORS.neonBlue, textTransform: "uppercase" }}>{cm.autorNombre}</span>
+                <span style={{ fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, color: cm.autorRol === "lider" ? COLORS.neonRed : COLORS.neonBlue, textTransform: "uppercase" }}>{cm.autorNombre}</span>
                 <span style={{ fontFamily: FONT_MONO, fontSize: 9, color: COLORS.textMuted }}>{new Date(cm.ts).toLocaleString("es-CO", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
               </div>
               <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.white }}>{cm.texto}</div>
@@ -2830,7 +2836,7 @@ function HappyWeedView({ user, onVolver }) {
 
   useEffect(() => {
     const img = new Image();
-    img.src = AVATARS[user.id] || AVATARS.corleone1;
+    img.src = AVATARS[user.id] || Object.values(AVATARS)[0];
     avatarImgRef.current = img;
   }, [user.id]);
 
@@ -5148,7 +5154,7 @@ function NoHagaSinoJogarView({ user, onVolver }) {
           <div style={{ marginBottom: 14 }}><b style={{ color: COLORS.white }}>Moverse:</b> ◀ ▶ para correr por toda la cancha (podés atacar y defender en cualquier parte), ⤴ para saltar, 🦵 para patear o cabecear (si el balón está arriba, se cabecea; si está abajo, se patea). El travesaño del arco rebota si el balón lo toca. En computador también funciona el teclado: A/D o flechas, W/flecha arriba para saltar, espacio/S/flecha abajo para patear.</div>
           <div style={{ marginBottom: 14 }}><b style={{ color: COLORS.white }}>Power-ups:</b> cada tanto aparece un ícono flotando en la cancha — se activa al tocarlo con el balón (se lo lleva quien tocó el balón por última vez) o directamente con el cuerpo (se lo lleva quien lo toque). ⚡ te hace más rápido, 🎈 te agranda la cabeza (más alcance de cabezazo y salto), 🔥 hace el balón más fuerte al patearlo, 🧊 congela al rival un momento, 🐌 lo ralentiza (más leve que congelarlo, pero se puede seguir moviendo), 🛡️ achica tu propio arco (más difícil que te metan gol), 🎯 agranda el arco rival (más fácil que le metas gol).</div>
           <div style={{ marginBottom: 14 }}><b style={{ color: COLORS.white }}>Contra el computador:</b> juega solo, cuando quieras, sin depender de nadie más.</div>
-          <div><b style={{ color: COLORS.white }}>En línea:</b> elige contra quién de la cúpula jugar desde el lobby — ahí ves quién está en línea y quién ya está jugando (y contra quién). Si retas a alguien que no está esperándote, se crea una sala solo para ustedes dos (varias parejas pueden jugar al mismo tiempo sin estorbarse). Si te sales de una partida, la sala queda libre al toque.</div>
+          
         </Card>
       </div>
     );
@@ -5162,7 +5168,6 @@ function NoHagaSinoJogarView({ user, onVolver }) {
         <Card style={{ textAlign: "center", padding: "28px 20px" }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 280, margin: "0 auto" }}>
             <NeonButton active onClick={() => setPantalla("ajustes-bot")}>🤖 Contra el computador</NeonButton>
-            <NeonButton onClick={() => setPantalla("lobby")}>🌐 En línea vs. la cúpula</NeonButton>
           </div>
         </Card>
       </div>
@@ -5170,9 +5175,6 @@ function NoHagaSinoJogarView({ user, onVolver }) {
   }
 
   const propio = record && record[miId];
-  const tablaOnline = USUARIOS_REALES
-    .map((u) => ({ ...u, r: (record && record[u.id]) || { vJugador: 0, dJugador: 0 } }))
-    .sort((a, b) => (b.r.vJugador || 0) - (a.r.vJugador || 0));
 
   return (
     <div>
@@ -5184,7 +5186,7 @@ function NoHagaSinoJogarView({ user, onVolver }) {
           <div style={{ width: 74, height: 74, borderRadius: "50%", background: hexColorCabezones(colorLocal), border: `3px solid ${COLORS.white}`, boxShadow: `0 0 20px ${hexColorCabezones(colorLocal)}88` }} />
         </div>
         <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted, marginBottom: 26, maxWidth: 440, marginLeft: "auto", marginRight: "auto", lineHeight: 1.6 }}>
-          Fútbol de cabezones estilo arcade: corre, salta y patea para meter más goles que tu rival, solo contra el computador o en línea 1 contra 1 con los de la cúpula.
+          Fútbol de cabezones estilo arcade: corre, salta y patea para meter más goles que tu rival contra el computador.
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 10, maxWidth: 260, margin: "0 auto" }}>
           <NeonButton active onClick={() => setPantalla("modo")}>🎮 Jugar</NeonButton>
@@ -5198,21 +5200,11 @@ function NoHagaSinoJogarView({ user, onVolver }) {
           <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, letterSpacing: 1, marginBottom: 10 }}>TU RÉCORD</div>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <Badge color={COLORS.neonSuccess}>vs. Computador: {propio.vBot || 0}V - {propio.dBot || 0}D</Badge>
-            <Badge color={COLORS.neonBlue}>En línea: {propio.vJugador || 0}V - {propio.dJugador || 0}D</Badge>
             <Badge color={COLORS.textMuted}>Goles: {propio.golesFavor || 0} a favor / {propio.golesContra || 0} en contra</Badge>
           </div>
         </Card>
       )}
 
-      <Card>
-        <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, letterSpacing: 1, marginBottom: 10 }}>RÉCORD HISTÓRICO — EN LÍNEA</div>
-        {tablaOnline.map((u, i) => (
-          <div key={u.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: i < tablaOnline.length - 1 ? `1px solid ${COLORS.border}` : "none" }}>
-            <span style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.white, fontWeight: 700, textTransform: "uppercase" }}>{u.nombre}</span>
-            <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted }}>{u.r.vJugador || 0}V - {u.r.dJugador || 0}D</span>
-          </div>
-        ))}
-      </Card>
     </div>
   );
 }
@@ -7210,9 +7202,6 @@ function CupulaGPView({ user, onVolver }) {
             ))}
           </div>
           <NeonButton active onClick={empezarCarrera}>{modoTorneo ? `🏆 Empezar Torneo (${carrerasTorneo} carreras)` : "🏁 Empezar Carrera"}</NeonButton>
-          <div style={{ marginTop: 10 }}>
-            <NeonButton onClick={() => { setErrorOnline(""); setFase("online-inicio"); }}>🌐 Jugar en línea con la Cúpula</NeonButton>
-          </div>
         </Card>
       </div>
     );
@@ -7609,7 +7598,7 @@ function CupulaGPView({ user, onVolver }) {
 // ---- Menú "Cúpula Games" ----
 const CUPULA_GAMES_LISTA = [
   { id: "happyweed", nombre: "Happy Weed", desc: "Estilo Flappy Bird: esquiva los portales neón con tu propia foto convertida en pajarito.", color: COLORS.neonRed },
-  { id: "cabezones", nombre: "No haga sino Jogar", desc: "Fútbol de cabezones estilo arcade: corre, salta y patea/cabecea para meter más goles que tu rival, solo contra el computador o en línea 1 contra 1 con los de la cúpula. Tiene power-ups y récord histórico.", color: COLORS.neonMagenta },
+  { id: "cabezones", nombre: "No haga sino Jogar", desc: "Fútbol de cabezones estilo arcade: corre, salta y patea/cabecea para meter más goles que tu rival contra el computador. Tiene power-ups y récord histórico.", color: COLORS.neonMagenta },
   { id: "cupulagp", nombre: "Cúpula GP", desc: "Carreras de circuito cerrado estilo F1 visto desde arriba: elige tu auto, una de 8 pistas (cada una con su propia ambientación) y el número de vueltas, y compite contra hasta 15 bots agresivos (con sensores, poderes y algo de malicia cerca de la meta) con derrape a botón, rebufo, power-ups tipo Mario Kart, mini-mapa, vallas en la pista y récord de mejor/peor vuelta. También tiene Modo Torneo: varias carreras seguidas en pistas al azar con podio final por puntos, estilo F1.", color: COLORS.neonBlue },
 ];
 
@@ -7842,10 +7831,14 @@ const ENLACES_IA_WEB = [
   { nombre: "Perplexity", url: "https://www.perplexity.ai" },
 ];
 
+// Cúpula AI corre en un servicio aparte de Render (servidor-ai/), porque el sitio es estático.
+// Se puede cambiar con la variable VITE_CUPULA_AI_URL al construir el sitio.
+const CUPULA_AI_URL = (import.meta.env.VITE_CUPULA_AI_URL || "https://crm-alejos-ai.onrender.com").replace(/\/$/, "");
+
 async function preguntarCupulaAI(historial) {
   // Le pregunta al servidor de Vercel (api/chat.js), que es quien tiene la llave escondida
   // y le habla a Gemini de verdad — la página nunca ve ni maneja la llave directamente.
-  const response = await fetch("/api/chat", {
+  const response = await fetch(`${CUPULA_AI_URL}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -7870,7 +7863,7 @@ const TAMANO_MAX_AUDIO = 3.3 * 1024 * 1024; // 3.3MB del archivo original
 // Le manda el audio (en base64) junto con el historial al backend, que lo envía a Gemini usando
 // su capacidad nativa de audio: en una sola llamada transcribe y aplica el formato de extracción.
 async function preguntarCupulaAIAudio(historial, archivoAudio) {
-  const response = await fetch("/api/chat", {
+  const response = await fetch(`${CUPULA_AI_URL}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -8022,7 +8015,7 @@ function ChatView({ user, mensajes, mensajesArchivo, chatConfig, onEnviar, onCam
 
   const enviar = () => {
     if ((!texto.trim() && !adjunto) || !puedeEscribir) return;
-    onEnviar({ id: "m" + Date.now(), autorId: user.id, autorNombre: user.nombre, texto: texto.trim(), archivo: adjunto, ts: Date.now() });
+    onEnviar({ id: "m" + Date.now(), autorId: user.id, autorNombre: user.nombre, autorRol: user.rol, texto: texto.trim(), archivo: adjunto, ts: Date.now() });
     setTexto(""); setAdjunto(null); setErrorAdjunto("");
   };
 
@@ -8067,7 +8060,7 @@ function ChatView({ user, mensajes, mensajesArchivo, chatConfig, onEnviar, onCam
             <div key={m.id} style={{ marginBottom: 12 }}>
               <div style={{ display: "flex", alignItems: "baseline", gap: 8, justifyContent: "space-between" }}>
                 <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-                  <span style={{ fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, color: m.autorId === "corleone1" ? COLORS.neonRed : COLORS.neonBlue, textTransform: "uppercase" }}>{m.autorNombre}</span>
+                  <span style={{ fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, color: m.autorRol === "lider" ? COLORS.neonRed : COLORS.neonBlue, textTransform: "uppercase" }}>{m.autorNombre}</span>
                   <span style={{ fontFamily: FONT_MONO, fontSize: 9, color: COLORS.textMuted }}>{new Date(m.ts).toLocaleString("es-CO", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
                 </div>
                 {vista === "chat" && (
@@ -8295,16 +8288,22 @@ export default function LaCupula() {
     return () => clearInterval(id);
   }, [session]);
 
+  // Usuarios en tiempo real siempre, también en la pantalla de inicio de sesión: así un usuario
+  // o contraseña recién creado por el líder funciona sin tener que recargar la página.
+  useEffect(() => {
+    if (loading) return;
+    return escucharLista("users", (l) => {
+      usersRef.current = l; setUsers(l);
+      setSession((s) => (s ? l.find((x) => x.id === s.id) || s : s));
+    });
+  }, [loading]);
+
   // Tiempo real por registro: cada cambio de cualquier persona llega solo a esta pantalla.
   useEffect(() => {
     if (!session) return;
     const off = [
       escucharLista("candidatos", (l) => { candidatosRef.current = l; setCandidatos(l); }),
       escucharLista("tareas", (l) => { tareasRef.current = l; setTareas(l); }),
-      escucharLista("users", (l) => {
-        usersRef.current = l; setUsers(l);
-        setSession((s) => (s ? l.find((x) => x.id === s.id) || s : s));
-      }),
       escucharLista("chat_mensajes", (l) => {
         const vivos = l.filter((msg) => Date.now() - msg.ts < VEINTICUATRO_HORAS_MS);
         mensajesRef.current = vivos; setMensajes(vivos);
@@ -8413,9 +8412,6 @@ export default function LaCupula() {
   if (!session) return <LoginScreen users={users} onLogin={handleLogin} />;
   const usuariosActivos = (users || []).filter((u) => !u.desactivado);
 
-  if (active === "equipo") {
-    return <CanchaEquipo usuarios={usuariosActivos} onVolver={() => setActive("dashboard")} />;
-  }
 
   return (
     <div style={{ display: "flex", minHeight: "100vh", background: COLORS.bgBase, fontFamily: FONT_BODY, position: "relative", flexDirection: isMobile ? "column" : "row" }}>
