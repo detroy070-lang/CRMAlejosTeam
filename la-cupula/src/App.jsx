@@ -539,7 +539,7 @@ function seedTareas() {
 
 function seedChatConfig() { return { modo: "abierto" }; }
 function seedChatMensajes() {
-  return [{ id: "m0", autorId: "corleone1", autorNombre: "Corleone", texto: "Bienvenidos a La Cúpula. Este es el canal general del equipo.", ts: Date.now() - 3600000 }];
+  return [{ id: "m0", autorId: "sistema", autorNombre: "La Cúpula", autorRol: "lider", texto: "Bienvenidos a La Cúpula. Este es el canal general del equipo.", ts: Date.now() - 3600000 }];
 }
 
 async function loadOrSeed(key, seedFn) {
@@ -1046,7 +1046,7 @@ function LoginScreen({ users, onLogin }) {
         </div>
         <div style={{ marginBottom: 16 }}>
           <label style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonRed, letterSpacing: 1.5 }}>USUARIO</label>
-          <input value={usuario} onChange={(e) => setUsuario(e.target.value)} placeholder="Corleone1, Paris2..."
+          <input value={usuario} onChange={(e) => setUsuario(e.target.value)} placeholder="Tu usuario"
             style={{ width: "100%", marginTop: 7, background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "11px 12px", color: COLORS.white, fontSize: 15, outline: "none", boxSizing: "border-box", fontFamily: FONT_BODY, fontWeight: 600 }} />
         </div>
         <div style={{ marginBottom: 24 }}>
@@ -1895,7 +1895,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
               {presentes.map((id) => nombreDe(id)).join(", ")}
             </div>
           </div>
-          <NeonButton small onClick={() => { if (window.confirm("¿Reiniciar el orden de reparto? El siguiente turno vuelve a empezar en Corleone. Esto NO borra candidatos ni nada más.")) onUpdatePuntero(0); }}>
+          <NeonButton small onClick={() => { if (window.confirm("¿Reiniciar el orden de reparto? El siguiente turno vuelve a empezar en el primer agente. Esto NO borra candidatos ni nada más.")) onUpdatePuntero(0); }}>
             Reiniciar orden de reparto
           </NeonButton>
         </div>
@@ -2082,7 +2082,7 @@ function ComentariosYDocumentos({ user, candidato, onActualizar }) {
 
   const enviarComentario = () => {
     if (!texto.trim()) return;
-    const nuevo = { id: "cm" + Date.now(), autorId: user.id, autorNombre: user.nombre, texto: texto.trim(), ts: Date.now() };
+    const nuevo = { id: "cm" + Date.now(), autorId: user.id, autorNombre: user.nombre, autorRol: user.rol, texto: texto.trim(), ts: Date.now() };
     onActualizar(candidato.id, "comentarios", [...comentarios, nuevo]);
     setTexto("");
   };
@@ -2134,7 +2134,7 @@ function ComentariosYDocumentos({ user, candidato, onActualizar }) {
           {comentarios.map((cm) => (
             <div key={cm.id} style={{ marginBottom: 8 }}>
               <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
-                <span style={{ fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, color: cm.autorId === "corleone1" ? COLORS.neonRed : COLORS.neonBlue, textTransform: "uppercase" }}>{cm.autorNombre}</span>
+                <span style={{ fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, color: cm.autorRol === "lider" ? COLORS.neonRed : COLORS.neonBlue, textTransform: "uppercase" }}>{cm.autorNombre}</span>
                 <span style={{ fontFamily: FONT_MONO, fontSize: 9, color: COLORS.textMuted }}>{new Date(cm.ts).toLocaleString("es-CO", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
               </div>
               <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.white }}>{cm.texto}</div>
@@ -2836,7 +2836,7 @@ function HappyWeedView({ user, onVolver }) {
 
   useEffect(() => {
     const img = new Image();
-    img.src = AVATARS[user.id] || AVATARS.corleone1;
+    img.src = AVATARS[user.id] || Object.values(AVATARS)[0];
     avatarImgRef.current = img;
   }, [user.id]);
 
@@ -8015,7 +8015,7 @@ function ChatView({ user, mensajes, mensajesArchivo, chatConfig, onEnviar, onCam
 
   const enviar = () => {
     if ((!texto.trim() && !adjunto) || !puedeEscribir) return;
-    onEnviar({ id: "m" + Date.now(), autorId: user.id, autorNombre: user.nombre, texto: texto.trim(), archivo: adjunto, ts: Date.now() });
+    onEnviar({ id: "m" + Date.now(), autorId: user.id, autorNombre: user.nombre, autorRol: user.rol, texto: texto.trim(), archivo: adjunto, ts: Date.now() });
     setTexto(""); setAdjunto(null); setErrorAdjunto("");
   };
 
@@ -8060,7 +8060,7 @@ function ChatView({ user, mensajes, mensajesArchivo, chatConfig, onEnviar, onCam
             <div key={m.id} style={{ marginBottom: 12 }}>
               <div style={{ display: "flex", alignItems: "baseline", gap: 8, justifyContent: "space-between" }}>
                 <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-                  <span style={{ fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, color: m.autorId === "corleone1" ? COLORS.neonRed : COLORS.neonBlue, textTransform: "uppercase" }}>{m.autorNombre}</span>
+                  <span style={{ fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, color: m.autorRol === "lider" ? COLORS.neonRed : COLORS.neonBlue, textTransform: "uppercase" }}>{m.autorNombre}</span>
                   <span style={{ fontFamily: FONT_MONO, fontSize: 9, color: COLORS.textMuted }}>{new Date(m.ts).toLocaleString("es-CO", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
                 </div>
                 {vista === "chat" && (
