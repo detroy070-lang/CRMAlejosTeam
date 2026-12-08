@@ -2105,6 +2105,50 @@ function PapeleraView({ candidatos, onUpdate }) {
   );
 }
 
+// ===== Seguimiento del proceso (fechas, exclusividad, asistencia) =====
+// Reglas tomadas de la hoja de control de candidatos (diciembre 2026). Todo es aditivo: los campos
+// nuevos (fechaEntrevistaAprobada, fechaDocumentosAprobados, fechaPoligrafoAprobado, fechaPoligrafo,
+// sePresento) solo aparecen cuando alguien los marca; los candidatos viejos se ven igual que antes.
+const DIA_MS = 24 * 60 * 60 * 1000;
+
+function aTiempo(valor) {
+  if (valor === null || valor === undefined || valor === "") return null;
+  const t = typeof valor === "number" ? valor : new Date(valor).getTime();
+  return Number.isNaN(t) ? null : t;
+}
+
+// Exclusividad: desde que el agente envía al candidato a entrevista, tiene 7 días para que la
+// entrevista se apruebe. Día 5 = atención, día 6 = re-postular mañana, día 7 o más = vencido.
+// Devuelve null si no aplica (no enviado, ya aprobado o sin fecha).
+function alertaExclusividad(c, ahora) {
+  if (!c || !c.enviadoEntrevista || c.entrevistaAprobada) return null;
+  const envio = aTiempo(c.fechaEnvioEntrevista);
+  if (envio === null) return null;
+  const dias = Math.max(0, Math.floor(((ahora || Date.now()) - envio) / DIA_MS));
+  if (dias >= 7) return { dias, nivel: "vencido", texto: "Día 7+: exclusividad vencida" };
+  if (dias === 6) return { dias, nivel: "urgente", texto: "Día 6: re-postular mañana" };
+  if (dias === 5) return { dias, nivel: "atencion", texto: "Día 5: atención" };
+  return { dias, nivel: "ok", texto: `En tiempo (${dias}d)` };
+}
+
+// ¿Ya llegó la fecha de inicio? (para preguntar si fue a trabajar)
+function inicioYaLlego(c, ahora) {
+  const t = aTiempo(c && c.fechaInicio);
+  return t !== null && t <= (ahora || Date.now());
+}
+
+// Contratación efectiva = fue a trabajar (o no se ha marcado que no fue) y lleva 2 días o más.
+// sePresento: true = sí fue, false = no fue, sin valor = aún no se marca (como antes).
+function contratacionEfectiva(c, diasTrabajados) {
+  if (!c || !c.fechaInicio || c.sePresento === false) return false;
+  return diasTrabajados >= 2;
+}
+function fechaCorta(valor) {
+  const t = aTiempo(valor);
+  return t === null ? "" : new Date(t).toLocaleDateString("es-CO", { day: "2-digit", month: "2-digit" });
+}
+// ===== Fin seguimiento del proceso (lógica) =====
+
 const ETAPAS_PIPELINE = [
   { id: "entrevista", label: "Esperando entrevista", color: COLORS.neonBlue },
   { id: "documentos", label: "En revisión de documentos", color: COLORS.neonBlue },
@@ -2219,7 +2263,10 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
   const base = user.rol === "lider" ? pipelineCompleto : pipelineCompleto.filter((c) => c.agenteId === user.id);
 
   const filtrados = base.filter((c) => {
-    if (filtroEtapa !== "todos" && etapaDe(c) !== filtroEtapa) return false;
+    if (filtroEtapa === "alerta") {
+      const a = alertaExclusividad(c);
+      if (!a || a.nivel === "ok") return false;
+    } else if (filtroEtapa !== "todos" && etapaDe(c) !== filtroEtapa) return false;
     if (user.rol === "lider" && filtroAgente !== "todos" && c.agenteId !== filtroAgente) return false;
     if (busqueda.trim() && !c.nombre.toLowerCase().includes(busqueda.trim().toLowerCase())) return false;
     return true;
@@ -2227,18 +2274,20 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
 
   const marcarEntrevista = (c, val) => {
     if (val) {
-      actualizar(c.id, "entrevistaAprobada", true);
+      onUpdate(candidatos.map((x) => (x.id === c.id ? { ...x, entrevistaAprobada: true, fechaEntrevistaAprobada: x.fechaEntrevistaAprobada || Date.now() } : x)));
       // Bono de efectividad: el líder confirma que la entrevista de verdad sirvió, no solo que se envió.
       if (!c.entrevistaAprobada && onUpdateUsuarios && usuarios) {
         onUpdateUsuarios(usuarios.map((u) => (u.id === c.agenteId ? { ...u, puntos: u.puntos + 10 } : u)));
       }
-    } else onUpdate(candidatos.map((x) => (x.id === c.id ? { ...x, entrevistaAprobada: false, documentosAprobados: false, poligrafoAprobado: false } : x)));
+    } else onUpdate(candidatos.map((x) => (x.id === c.id ? { ...x, entrevistaAprobada: false, documentosAprobados: false, poligrafoAprobado: false, fechaEntrevistaAprobada: null, fechaDocumentosAprobados: null, fechaPoligrafoAprobado: null } : x)));
   };
   const marcarDocumentos = (c, val) => {
-    if (val) actualizar(c.id, "documentosAprobados", true);
-    else onUpdate(candidatos.map((x) => (x.id === c.id ? { ...x, documentosAprobados: false, poligrafoAprobado: false } : x)));
+    if (val) onUpdate(candidatos.map((x) => (x.id === c.id ? { ...x, documentosAprobados: true, fechaDocumentosAprobados: x.fechaDocumentosAprobados || Date.now() } : x)));
+    else onUpdate(candidatos.map((x) => (x.id === c.id ? { ...x, documentosAprobados: false, poligrafoAprobado: false, fechaDocumentosAprobados: null, fechaPoligrafoAprobado: null } : x)));
   };
-  const marcarPoligrafo = (c, val) => actualizar(c.id, "poligrafoAprobado", val);
+  const marcarPoligrafo = (c, val) => onUpdate(candidatos.map((x) => (x.id === c.id ? { ...x, poligrafoAprobado: val, fechaPoligrafoAprobado: val ? x.fechaPoligrafoAprobado || Date.now() : null } : x)));
+  const setFechaPoligrafo = (c, val) => actualizar(c.id, "fechaPoligrafo", val || null);
+  const marcarSePresento = (c, val) => actualizar(c.id, "sePresento", val);
   const enviarAAgente = (c) => actualizar(c.id, "enviadoAAgente", true);
   const setFechaInicio = (c, val) => actualizar(c.id, "fechaInicio", val);
   // Saca al candidato del pipeline de Candidatos (ej. no pasó documentos, no siguió, etc.)
@@ -2248,6 +2297,7 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
     onUpdate(candidatos.map((x) => (x.id === c.id ? {
       ...x, enviadoEntrevista: false, entrevistaAprobada: false, documentosAprobados: false,
       poligrafoAprobado: false, enviadoAAgente: false, fechaInicio: null,
+      fechaEntrevistaAprobada: null, fechaDocumentosAprobados: null, fechaPoligrafoAprobado: null, fechaPoligrafo: null, sePresento: null,
     } : x)));
   };
 
@@ -2267,6 +2317,9 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
           {ETAPAS_PIPELINE.map((e) => (
             <NeonButton key={e.id} small active={filtroEtapa === e.id} onClick={() => setFiltroEtapa(e.id)}>{e.label}</NeonButton>
           ))}
+          <NeonButton small active={filtroEtapa === "alerta"} onClick={() => setFiltroEtapa("alerta")}>
+            ⚠ Alerta exclusividad ({base.filter((c) => { const a = alertaExclusividad(c); return a && a.nivel !== "ok"; }).length})
+          </NeonButton>
           {user.rol === "lider" && (
             <select value={filtroAgente} onChange={(e) => setFiltroAgente(e.target.value)}
               style={{ background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "7px 10px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 12, outline: "none" }}>
@@ -2284,6 +2337,14 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
       {filtrados.map((c) => {
         const etapa = etapaDe(c);
         const listo = c.poligrafoAprobado;
+        const alerta = alertaExclusividad(c);
+        const colorAlerta = alerta && { ok: COLORS.textMuted, atencion: COLORS.neonAmber, urgente: COLORS.neonRed, vencido: COLORS.neonRed }[alerta.nivel];
+        const diasTrab = c.fechaInicio && c.sePresento !== false ? diasTrabajadosComision(c) : 0;
+        const efectiva = contratacionEfectiva(c, diasTrab);
+        const hitos = [
+          ["Enviado", c.fechaEnvioEntrevista], ["Entrevista ✓", c.fechaEntrevistaAprobada], ["Documentos ✓", c.fechaDocumentosAprobados],
+          ["Cita polígrafo", c.fechaPoligrafo], ["Polígrafo ✓", c.fechaPoligrafoAprobado], ["Inicio", c.fechaInicio],
+        ].filter(([, f]) => fechaCorta(f));
         return (
           <Card key={c.id} style={{
             marginBottom: 12,
@@ -2300,12 +2361,18 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
               </div>
               <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
                 <Badge color={ETAPAS_PIPELINE.find((e) => e.id === etapa)?.color}>{ETAPAS_PIPELINE.find((e) => e.id === etapa)?.label}</Badge>
+                {alerta && <Badge color={colorAlerta}>{alerta.texto}</Badge>}
                 {user.rol === "lider" && (
                   <button onClick={() => sacarDeCandidatos(c)} title="Sacar de Candidatos (no pasó, no siguió, etc.)" style={{ background: "none", border: "none", color: COLORS.textMuted, fontFamily: FONT_MONO, fontSize: 11, cursor: "pointer" }}>🗑</button>
                 )}
               </div>
             </div>
 
+            {hitos.length > 0 && (
+              <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 8, display: "flex", flexWrap: "wrap", gap: "4px 12px" }}>
+                {hitos.map(([label, f]) => <span key={label}>{label}: <span style={{ color: COLORS.white }}>{fechaCorta(f)}</span></span>)}
+              </div>
+            )}
             {user.rol === "lider" ? (
               <div style={{ display: "flex", gap: 16, flexWrap: "wrap", paddingTop: 8, borderTop: `1px solid ${COLORS.border}55` }}>
                 <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, color: c.entrevistaAprobada ? COLORS.neonSuccess : COLORS.textMuted, textTransform: "uppercase" }}>
@@ -2320,6 +2387,13 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
                   <input type="checkbox" disabled={!c.documentosAprobados} checked={!!c.poligrafoAprobado} onChange={(e) => marcarPoligrafo(c, e.target.checked)} style={{ accentColor: COLORS.neonAmber, width: 16, height: 16, cursor: "pointer" }} />
                   Polígrafo aprobado
                 </label>
+                {c.documentosAprobados && !c.poligrafoAprobado && (
+                  <label style={{ display: "flex", alignItems: "center", gap: 6, fontFamily: FONT_BODY, fontSize: 12, color: COLORS.textMuted }}>
+                    Cita de polígrafo
+                    <input type="datetime-local" value={c.fechaPoligrafo || ""} onChange={(e) => setFechaPoligrafo(c, e.target.value)}
+                      style={{ background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "5px 8px", color: COLORS.white, fontFamily: FONT_MONO, fontSize: 12, outline: "none" }} />
+                  </label>
+                )}
 
                 {listo && !c.enviadoAAgente && (
                   <NeonButton small active onClick={() => enviarAAgente(c)}>Enviar a {nombreDe(c.agenteId)}</NeonButton>
@@ -2346,8 +2420,21 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
                 ) : (
                   <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted }}>
                     Esperando que el líder complete el proceso (entrevista → documentos → polígrafo).
+                    {c.fechaPoligrafo && !c.poligrafoAprobado && (
+                      <span style={{ color: COLORS.neonAmber }}> Cita de polígrafo: {new Date(c.fechaPoligrafo).toLocaleString("es-CO", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
+                    )}
                   </div>
                 )}
+              </div>
+            )}
+            {inicioYaLlego(c) && (
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 10, paddingTop: 8, borderTop: `1px solid ${COLORS.border}55` }}>
+                <span style={{ fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, color: COLORS.white }}>¿Fue a trabajar?</span>
+                <NeonButton small active={c.sePresento === true} onClick={() => marcarSePresento(c, c.sePresento === true ? null : true)}>Sí</NeonButton>
+                <NeonButton small active={c.sePresento === false} onClick={() => marcarSePresento(c, c.sePresento === false ? null : false)}>No</NeonButton>
+                {c.sePresento !== false && <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted }}>Días trabajados: <span style={{ color: COLORS.white }}>{diasTrab}</span></span>}
+                {efectiva && <Badge color={COLORS.neonSuccess}>Contratación efectiva (+2 días)</Badge>}
+                {c.sePresento === false && <Badge color={COLORS.neonRed}>No asistió</Badge>}
               </div>
             )}
             <ComentariosYDocumentos user={user} candidato={c} onActualizar={actualizar} />
@@ -2600,7 +2687,8 @@ function BarraProgresoComision({ dias }) {
 function TarjetaComision({ c, onPausar, onReanudar, bonos, onAsignarBono }) {
   const dias = diasTrabajadosComision(c);
   const bono = bonoBase(c.bonoProyecto, c.bonoVacante, bonos);
-  const ganado = bono ? bonoGanadoPorDias(bono.monto, dias) : 0;
+  const noAsistio = c.sePresento === false;
+  const ganado = bono && !noAsistio ? bonoGanadoPorDias(bono.monto, dias) : 0;
   const selector = { background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "5px 8px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 12, outline: "none" };
   const proyectosLista = Array.from(new Set([...PROYECTOS_OFICIALES, ...Object.keys(TABULADOR_BONOS_BASE), ...tabuladorEfectivo(bonos).map((f) => f.proyecto), ...(c.bonoProyecto ? [c.bonoProyecto] : [])]));
   const vacantesLista = Array.from(new Set([...VACANTES_OFICIALES, ...tabuladorEfectivo(bonos).map((f) => f.vacante), ...(c.bonoVacante ? [c.bonoVacante] : [])]));
@@ -2637,7 +2725,7 @@ function TarjetaComision({ c, onPausar, onReanudar, bonos, onAsignarBono }) {
           </select>
           <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: bono ? COLORS.neonAmber : COLORS.textMuted }}>
             {bono
-              ? `Bono base ${formatoBono(bono.monto)}${bono.proyectoUsado !== c.bonoProyecto ? " (general)" : ""} · Ganado hasta hoy ${formatoBono(ganado)}`
+              ? `Bono base ${formatoBono(bono.monto)}${bono.proyectoUsado !== c.bonoProyecto ? " (general)" : ""} · ${noAsistio ? "No asistió ($0)" : `Ganado hasta hoy ${formatoBono(ganado)}`}`
               : c.bonoProyecto && c.bonoVacante ? "Sin bono en la tabla para esta combinación." : "Elige proyecto y vacante para ver el bono."}
           </div>
         </div>
