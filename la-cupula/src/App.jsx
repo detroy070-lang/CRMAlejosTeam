@@ -1854,9 +1854,78 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
   );
 }
 
+// ===== Importar tabla de Tráfico =====
+// Para pegar filas copiadas de las hojas "Tráfico Empresa" / "Tráfico Propio" (Google Sheets copia
+// las celdas separadas por tabulación). La primera fila debe ser la de títulos: así se sabe qué
+// columna es el nombre, el teléfono, etc., sin importar el orden. Solo arma borradores: no guarda nada.
+function normalizarTexto(s) { return String(s == null ? "" : s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim(); }
+function claveTelefono(t) {
+  const txt = String(t == null ? "" : t).trim();
+  const dig = txt.replace(/\D/g, "");
+  if (dig.length >= 7) return "n" + dig.slice(-10);
+  const handle = normalizarTexto(txt).replace(/^@/, "");
+  return handle ? "h" + handle : "";
+}
+const COLUMNAS_TRAFICO = [
+  ["telefono", /telefono|numero|celular|whatsapp|telegram|contacto/],
+  ["nombre", /^nombre|^name/],
+  ["idiomas", /idioma/],
+  ["pais", /^pais/],
+  ["ciudad", /ciudad/],
+  ["edad", /edad/],
+  ["notas", /informacion|notas?$|observacion|comentario/],
+];
+function separarCeldas(linea) {
+  if (linea.includes("\t")) return linea.split("\t");
+  if (linea.includes(";")) return linea.split(";");
+  return linea.split(",");
+}
+// Devuelve { filas, error }. Cada fila: { nombre, telefono, idiomas, pais, notas }.
+function parseTablaTrafico(texto) {
+  const lineas = String(texto || "").split(/\r?\n/).filter((l) => l.trim());
+  if (lineas.length === 0) return { filas: [], error: null };
+  const titulos = separarCeldas(lineas[0]).map(normalizarTexto);
+  const col = {};
+  titulos.forEach((t, i) => {
+    for (const [campo, re] of COLUMNAS_TRAFICO) if (col[campo] === undefined && re.test(t)) { col[campo] = i; break; }
+  });
+  if (col.telefono === undefined) return { filas: [], error: "La primera fila debe tener los títulos de la hoja (por ejemplo: Nombre, Numero telefono). Copia también la fila de títulos." };
+  const celda = (cs, campo) => (col[campo] === undefined ? "" : String(cs[col[campo]] || "").trim());
+  const filas = [];
+  for (const linea of lineas.slice(1)) {
+    const cs = separarCeldas(linea);
+    const telefono = celda(cs, "telefono");
+    if (!telefono) continue;
+    const notas = [
+      celda(cs, "edad") && `Edad: ${celda(cs, "edad")}`,
+      celda(cs, "ciudad") && `Ciudad: ${celda(cs, "ciudad")}`,
+      celda(cs, "notas"),
+    ].filter(Boolean).join(" · ");
+    filas.push({ nombre: celda(cs, "nombre"), telefono, idiomas: celda(cs, "idiomas"), pais: celda(cs, "pais") || celda(cs, "ciudad"), notas });
+  }
+  return { filas, error: null };
+}
+// Quita los que ya existen en la app (mismo número o usuario de Telegram) o se repiten en lo pegado.
+function separarRepetidos(filas, candidatos) {
+  const vistos = new Set((candidatos || []).map((c) => claveTelefono(c && c.telefono)).filter(Boolean));
+  const nuevas = [], repetidas = [];
+  for (const f of filas) {
+    const k = claveTelefono(f.telefono);
+    if (k && vistos.has(k)) { repetidas.push(f); continue; }
+    if (k) vistos.add(k);
+    nuevas.push(f);
+  }
+  return { nuevas, repetidas };
+}
+// ===== Fin importar tabla (lógica) =====
+
 function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpdatePuntero, usuarios, asistenciaHoy, ultimaImportacion, onImportado, onDeshacerImportacion }) {
   const [texto, setTexto] = useState("");
   const [borradores, setBorradores] = useState(null); // null = aún no analizado
+  // "telegram" = mensajes del grupo (como siempre); "tabla" = filas copiadas de la hoja de Tráfico.
+  const [modo, setModo] = useState("telegram");
+  const [fuente, setFuente] = useState("Tráfico Empresa");
+  const [avisoTabla, setAvisoTabla] = useState("");
 
   const nombreDe = (id) => nombreUsuarioPorId(id, usuarios);
   const ORDEN_ASIGNACION = ordenAsignacion(usuarios);
@@ -1900,7 +1969,17 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
   }
 
   const analizar = () => {
-    const parseados = parseMensajesTelegram(texto);
+    let parseados;
+    setAvisoTabla("");
+    if (modo === "tabla") {
+      const { filas, error } = parseTablaTrafico(texto);
+      if (error) { setAvisoTabla(error); setBorradores(null); return; }
+      const { nuevas, repetidas } = separarRepetidos(filas, candidatos);
+      if (repetidas.length) setAvisoTabla(`${repetidas.length} contacto(s) ya estaban en la app (mismo número o Telegram) y no se agregan: ${repetidas.map((r) => r.nombre || r.telefono).slice(0, 8).join(", ")}${repetidas.length > 8 ? "…" : ""}`);
+      parseados = nuevas.map((f) => ({ ...f, experiencia: "", fuente }));
+    } else {
+      parseados = parseMensajesTelegram(texto);
+    }
     if (parseados.length === 0) {
       setBorradores([]);
       return;
@@ -1951,8 +2030,10 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
       poligrafoAprobado: false,
       enviadoAAgente: false,
       fechaInicio: null,
-      comentarios: [],
+      // Lo que traía la hoja (edad, ciudad, información) queda como primer comentario.
+      comentarios: b.notas ? [{ id: "cm" + Date.now() + "_" + i, autorId: "importacion", autorNombre: b.fuente || "Importación", autorRol: "lider", texto: b.notas, ts: Date.now() }] : [],
       documentos: [],
+      ...(b.fuente ? { fuente: b.fuente } : {}),
     }));
     onUpdateCandidatos([...nuevos, ...candidatos]);
     const { nuevoPuntero } = calcularSiguientesAsignaciones(borradores.length, puntero, asistenciaHoy, ORDEN_ASIGNACION);
@@ -2034,21 +2115,35 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
       </Card>
       <Card style={{ marginBottom: 16 }}>
         <CornerFrame color={COLORS.steel} size={14} thickness={2} />
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
+          <NeonButton small active={modo === "telegram"} disabled={!!(borradores && borradores.length)} onClick={() => { setModo("telegram"); setAvisoTabla(""); }}>Mensajes de Telegram</NeonButton>
+          <NeonButton small active={modo === "tabla"} disabled={!!(borradores && borradores.length)} onClick={() => { setModo("tabla"); setAvisoTabla(""); }}>Tabla de la hoja de Tráfico</NeonButton>
+          {modo === "tabla" && (
+            <select value={fuente} onChange={(e) => setFuente(e.target.value)}
+              style={{ background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "6px 10px", color: COLORS.white, fontSize: 12, fontFamily: FONT_BODY, outline: "none" }}>
+              <option value="Tráfico Empresa">Tráfico Empresa</option>
+              <option value="Tráfico Propio">Tráfico Propio</option>
+            </select>
+          )}
+        </div>
         <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 10, letterSpacing: 1 }}>
-          PEGA AQUÍ TODOS LOS MENSAJES DEL GRUPO (separados por un espacio en blanco entre cada uno)
+          {modo === "tabla"
+            ? "COPIA LAS FILAS DE LA HOJA (INCLUYE LA FILA DE TÍTULOS) Y PÉGALAS AQUÍ"
+            : "PEGA AQUÍ TODOS LOS MENSAJES DEL GRUPO (separados por un espacio en blanco entre cada uno)"}
         </div>
         <textarea
           value={texto}
           onChange={(e) => setTexto(e.target.value)}
-          placeholder={"Ejemplo:\nNombre: Juan Pérez\nTeléfono: +57 300 1234567\nIdiomas: Español, Inglés\nExperiencia: Sí, 2 años\n\nNombre: Ana Torres\nTeléfono: +1 809 555 2211\nIdiomas: Español\nExperiencia: No"}
+          placeholder={modo === "tabla" ? "Ejemplo (copiado de Google Sheets):\nNombre\tEdad\tIdioma\tCiudad\tNumero telefono\tInformacion\nJuan Pérez\t25\tEspañol\tMedellín\t+57 300 1234567\tTiene experiencia" : "Ejemplo:\nNombre: Juan Pérez\nTeléfono: +57 300 1234567\nIdiomas: Español, Inglés\nExperiencia: Sí, 2 años\n\nNombre: Ana Torres\nTeléfono: +1 809 555 2211\nIdiomas: Español\nExperiencia: No"}
           rows={10}
           style={{ width: "100%", background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "12px", color: COLORS.white, fontSize: 13, outline: "none", boxSizing: "border-box", fontFamily: FONT_MONO, resize: "vertical", marginBottom: 12 }}
         />
-        <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, marginBottom: 12 }}>
+        {avisoTabla && <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonAmber, marginBottom: 12 }}>{avisoTabla}</div>}
+        <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, marginBottom: 12, display: modo === "tabla" ? "none" : "block" }}>
           Nota: esto solo procesa mensajes de texto. Los que llegan como foto/imagen no se pueden leer automáticamente aquí — pásalos manualmente o súbelos como imagen en el chat con Claude para que los transcriba.
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <NeonButton active onClick={analizar} disabled={!texto.trim()}>Analizar mensajes</NeonButton>
+          <NeonButton active onClick={analizar} disabled={!texto.trim()}>{modo === "tabla" ? "Analizar tabla" : "Analizar mensajes"}</NeonButton>
           <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted }}>
             Próximo contacto para: <span style={{ color: COLORS.neonRed }}>{nombreDe(calcularSiguientesAsignaciones(1, puntero, asistenciaHoy, ORDEN_ASIGNACION).asignaciones[0])}</span>
           </div>
