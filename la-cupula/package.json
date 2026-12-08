@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node pruebas/guardado.test.cjs && node pruebas/reparto.test.cjs && node pruebas/bonos.test.cjs && node pruebas/etapas.test.cjs"
+    "test": "node pruebas/guardado.test.cjs && node pruebas/reparto.test.cjs && node pruebas/bonos.test.cjs && node pruebas/etapas.test.cjs && node pruebas/hoy.test.cjs"
   },
   "dependencies": {
     "react": "^18.3.1",
