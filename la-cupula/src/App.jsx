@@ -348,6 +348,14 @@ function calcularSiguientesAsignaciones(cantidad, punteroInicial, asistenciaHoy,
   return { asignaciones, nuevoPuntero: p % ORDEN_ASIGNACION.length };
 }
 
+// Para que el líder elija a mano quién recibe el próximo contacto (por si el orden falló):
+// devuelve el puntero que hace que ese agente sea el siguiente. Después el reparto sigue
+// el orden normal desde ahí, saltando ausentes igual que siempre.
+function punteroParaEmpezarCon(agenteId, ORDEN_ASIGNACION) {
+  const idx = (ORDEN_ASIGNACION || []).indexOf(agenteId);
+  return idx >= 0 ? idx : null;
+}
+
 const IDIOMAS_CONOCIDOS = [
   { match: /espan|español/i, label: "Español" },
   { match: /ingl[eé]s/i, label: "Inglés" },
@@ -1898,6 +1906,30 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
           <NeonButton small onClick={() => { if (window.confirm("¿Reiniciar el orden de reparto? El siguiente turno vuelve a empezar en el primer agente. Esto NO borra candidatos ni nada más.")) onUpdatePuntero(0); }}>
             Reiniciar orden de reparto
           </NeonButton>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+          <label htmlFor="elegir-siguiente" style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, letterSpacing: 1 }}>
+            ELEGIR QUIÉN RECIBE EL PRÓXIMO CONTACTO:
+          </label>
+          <select
+            id="elegir-siguiente"
+            value={calcularSiguientesAsignaciones(1, puntero, asistenciaHoy, ORDEN_ASIGNACION).asignaciones[0] || ""}
+            disabled={!!(borradores && borradores.length > 0)}
+            onChange={(e) => {
+              const nuevo = punteroParaEmpezarCon(e.target.value, ORDEN_ASIGNACION);
+              if (nuevo !== null) onUpdatePuntero(nuevo);
+            }}
+            style={{ background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "6px 10px", color: COLORS.white, fontSize: 13, fontFamily: FONT_MONO, outline: "none" }}
+          >
+            {presentes.map((id) => (
+              <option key={id} value={id}>{nombreDe(id)}</option>
+            ))}
+          </select>
+          <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted }}>
+            {borradores && borradores.length > 0
+              ? "Guarda primero los contactos analizados (o quítalos) para poder cambiar el turno."
+              : "Después de esa persona, el reparto sigue el orden normal."}
+          </div>
         </div>
       </Card>
       <Card style={{ marginBottom: 16 }}>

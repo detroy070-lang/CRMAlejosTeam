@@ -5,7 +5,7 @@ const assert = require('assert')
 const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'App.jsx'), 'utf8')
 const desde = app.indexOf('function ordenAsignacion(')
 const hasta = app.indexOf('const IDIOMAS_CONOCIDOS')
-const { ordenAsignacion, calcularSiguientesAsignaciones } = new Function(app.slice(desde, hasta) + '\nreturn { ordenAsignacion, calcularSiguientesAsignaciones };')()
+const { ordenAsignacion, calcularSiguientesAsignaciones, punteroParaEmpezarCon } = new Function(app.slice(desde, hasta) + '\nreturn { ordenAsignacion, calcularSiguientesAsignaciones, punteroParaEmpezarCon };')()
 
 const usuarios = [
   { id: 'alejo', nombre: 'Alejo', rol: 'lider' },
@@ -39,4 +39,20 @@ console.log('OK 3: sin Vini →', r.asignaciones.join(', '))
 assert.deepStrictEqual(calcularSiguientesAsignaciones(5, 0, {}, orden).asignaciones, [])
 assert.deepStrictEqual(calcularSiguientesAsignaciones(5, 0, todos, []).asignaciones, [])
 console.log('OK 4: sin presentes no asigna a nadie')
+
+// 5) El líder elige a mano quién recibe primero; después sigue el orden normal.
+let p = punteroParaEmpezarCon('vini', orden)
+r = calcularSiguientesAsignaciones(5, p, todos, orden)
+assert.deepStrictEqual(r.asignaciones, ['vini', 'lucas', 'emiliana', 'dickson', 'vini'])
+console.log('OK 5: empezar con Vini →', r.asignaciones.join(', '))
+
+// 6) Elegido a mano + alguien ausente: el ausente se sigue saltando.
+p = punteroParaEmpezarCon('lucas', orden)
+r = calcularSiguientesAsignaciones(4, p, { ...todos, emiliana: false }, orden)
+assert.deepStrictEqual(r.asignaciones, ['lucas', 'dickson', 'vini', 'lucas'])
+console.log('OK 6: empezar con Lucas sin Emiliana →', r.asignaciones.join(', '))
+
+// 7) Un id que no está en el orden (p. ej. el líder) no cambia nada.
+assert.strictEqual(punteroParaEmpezarCon('alejo', orden), null)
+console.log('OK 7: el líder no se puede elegir')
 console.log('TODO OK')
