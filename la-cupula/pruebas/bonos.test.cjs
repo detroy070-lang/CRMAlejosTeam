@@ -49,4 +49,22 @@ assert.strictEqual(B.leerMontoBono('abc'), null)
 assert.strictEqual(B.leerMontoBono('-5'), null)
 assert.strictEqual(B.leerMontoBono(''), null)
 console.log('OK 5: lectura de montos')
+
+
+// 6) Pagos: pagado, saldo y estado; el bono fijado manda sobre la tabla.
+const B2 = new Function(app.slice(desde, hasta) + '\nreturn { resumenComision, montoBonoDe, claveBono };')()
+const contratado = { bonoProyecto: 'Paraguay', bonoVacante: 'Retención' }
+let r = B2.resumenComision(contratado, {}, 12)
+assert.deepStrictEqual([r.bono, r.ganado, r.pagado, r.saldo, r.estado], [400, 200, 0, 200, 'Pendiente por pagar'])
+r = B2.resumenComision({ ...contratado, pagos: [{ id: 'p1', monto: 200, ts: 1 }], bonoFijado: 400 }, {}, 25)
+assert.deepStrictEqual([r.ganado, r.pagado, r.saldo, r.estado], [400, 200, 200, 'Pagado parcial'])
+r = B2.resumenComision({ ...contratado, pagos: [{ id: 'p1', monto: 200 }, { id: 'p2', monto: 200 }], bonoFijado: 400 }, {}, 25)
+assert.deepStrictEqual([r.saldo, r.estado], [0, 'Pagado completo'])
+const subida = { [B2.claveBono('Paraguay', 'Retención')]: { proyecto: 'Paraguay', vacante: 'Retención', monto: 900 } }
+assert.strictEqual(B2.montoBonoDe(contratado, subida), 900, 'sin pagos sigue la tabla')
+assert.strictEqual(B2.montoBonoDe({ ...contratado, bonoFijado: 400 }, subida), 400, 'con bono fijado no cambia')
+r = B2.resumenComision({ ...contratado, sePresento: false }, {}, 25)
+assert.deepStrictEqual([r.ganado, r.estado], [0, 'Sin comisión aún'])
+assert.strictEqual(B2.resumenComision({}, {}, 30).estado, 'Sin comisión aún', 'candidatos viejos sin proyecto')
+console.log('OK 6: pagos, saldo y bono fijado')
 console.log('TODO OK')

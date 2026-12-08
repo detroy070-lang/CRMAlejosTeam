@@ -2810,6 +2810,32 @@ function leerMontoBono(texto) {
   return Number.isFinite(n) && n >= 0 && n <= 100000 ? n : null;
 }
 function formatoBono(n) { return typeof n === "number" ? `$${n.toLocaleString("es-CO")}` : "—"; }
+// ── Pagos de comisiones ──
+// Cada contratado puede tener una lista de pagos (c.pagos = [{ id, monto, ts, por }]) que solo
+// registra el líder. Al registrar el primer pago se fija el bono (c.bonoFijado) para que un cambio
+// posterior en la tabla no altere lo que ya se empezó a pagar. Sin pagos, todo se calcula como antes.
+function montoBonoDe(c, cambios) {
+  if (c && typeof c.bonoFijado === "number") return c.bonoFijado;
+  const b = bonoBase(c && c.bonoProyecto, c && c.bonoVacante, cambios);
+  return b ? b.monto : null;
+}
+function totalPagado(c) {
+  return ((c && c.pagos) || []).reduce((s, p) => s + (p && typeof p.monto === "number" && p.monto > 0 ? p.monto : 0), 0);
+}
+// dias = días trabajados (ver diasTrabajadosComision). Devuelve bono, ganado, pagado, saldo y estado.
+function resumenComision(c, cambios, dias) {
+  const bono = montoBonoDe(c, cambios);
+  const noAsistio = !!c && c.sePresento === false;
+  const ganado = bono !== null && !noAsistio ? bonoGanadoPorDias(bono, dias) : 0;
+  const pagado = totalPagado(c);
+  const saldo = Math.max(0, ganado - pagado);
+  let estado;
+  if (pagado > 0 && pagado >= ganado) estado = "Pagado completo";
+  else if (pagado > 0) estado = "Pagado parcial";
+  else if (ganado > 0) estado = "Pendiente por pagar";
+  else estado = "Sin comisión aún";
+  return { bono, ganado, pagado, saldo, estado, noAsistio };
+}
 // ===== Fin tabulador de bonos (lógica) =====
 
 // ===== Sistema de comisiones =====
@@ -2855,11 +2881,12 @@ function BarraProgresoComision({ dias }) {
   );
 }
 
-function TarjetaComision({ c, onPausar, onReanudar, bonos, onAsignarBono }) {
+function TarjetaComision({ c, onPausar, onReanudar, bonos, onAsignarBono, esLider, onRegistrarPago, onQuitarPago }) {
   const dias = diasTrabajadosComision(c);
   const bono = bonoBase(c.bonoProyecto, c.bonoVacante, bonos);
-  const noAsistio = c.sePresento === false;
-  const ganado = bono && !noAsistio ? bonoGanadoPorDias(bono.monto, dias) : 0;
+  const resumen = resumenComision(c, bonos, dias);
+  const noAsistio = resumen.noAsistio;
+  const fijado = typeof c.bonoFijado === "number";
   const selector = { background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "5px 8px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 12, outline: "none" };
   const proyectosLista = Array.from(new Set([...PROYECTOS_OFICIALES, ...Object.keys(TABULADOR_BONOS_BASE), ...tabuladorEfectivo(bonos).map((f) => f.proyecto), ...(c.bonoProyecto ? [c.bonoProyecto] : [])]));
   const vacantesLista = Array.from(new Set([...VACANTES_OFICIALES, ...tabuladorEfectivo(bonos).map((f) => f.vacante), ...(c.bonoVacante ? [c.bonoVacante] : [])]));
@@ -2886,19 +2913,39 @@ function TarjetaComision({ c, onPausar, onReanudar, bonos, onAsignarBono }) {
       </div>
       {onAsignarBono && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
-          <select style={selector} value={c.bonoProyecto || ""} onChange={(e) => onAsignarBono(c, { bonoProyecto: e.target.value || null })}>
+          <select style={selector} disabled={fijado} value={c.bonoProyecto || ""} onChange={(e) => onAsignarBono(c, { bonoProyecto: e.target.value || null })}>
             <option value="">Proyecto…</option>
             {proyectosLista.map((p) => <option key={p} value={p}>{p}</option>)}
           </select>
-          <select style={selector} value={c.bonoVacante || ""} onChange={(e) => onAsignarBono(c, { bonoVacante: e.target.value || null })}>
+          <select style={selector} disabled={fijado} value={c.bonoVacante || ""} onChange={(e) => onAsignarBono(c, { bonoVacante: e.target.value || null })}>
             <option value="">Vacante…</option>
             {vacantesLista.map((v) => <option key={v} value={v}>{v}</option>)}
           </select>
-          <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: bono ? COLORS.neonAmber : COLORS.textMuted }}>
-            {bono
-              ? `Bono base ${formatoBono(bono.monto)}${bono.proyectoUsado !== c.bonoProyecto ? " (general)" : ""} · ${noAsistio ? "No asistió ($0)" : `Ganado hasta hoy ${formatoBono(ganado)}`}`
+          <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: resumen.bono !== null ? COLORS.neonAmber : COLORS.textMuted }}>
+            {resumen.bono !== null
+              ? `Bono base ${formatoBono(resumen.bono)}${fijado ? " (fijado)" : bono && bono.proyectoUsado !== c.bonoProyecto ? " (general)" : ""} · ${noAsistio ? "No asistió ($0)" : `Ganado hasta hoy ${formatoBono(resumen.ganado)}`}`
               : c.bonoProyecto && c.bonoVacante ? "Sin bono en la tabla para esta combinación." : "Elige proyecto y vacante para ver el bono."}
           </div>
+        </div>
+      )}
+      {(resumen.ganado > 0 || resumen.pagado > 0) && (
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10, fontFamily: FONT_MONO, fontSize: 12 }}>
+          <Badge color={resumen.estado === "Pagado completo" ? COLORS.neonSuccess : resumen.estado === "Pagado parcial" ? COLORS.neonAmber : COLORS.neonRed}>{resumen.estado}</Badge>
+          <span style={{ color: COLORS.textMuted }}>Pagado <span style={{ color: COLORS.white }}>{formatoBono(resumen.pagado)}</span></span>
+          <span style={{ color: COLORS.textMuted }}>Saldo por cobrar <span style={{ color: COLORS.white }}>{formatoBono(resumen.saldo)}</span></span>
+          {esLider && onRegistrarPago && resumen.saldo > 0 && (
+            <button onClick={() => onRegistrarPago(c, resumen)} style={{ background: "none", border: `1px solid ${COLORS.neonSuccess}88`, borderRadius: 4, color: COLORS.neonSuccess, fontFamily: FONT_MONO, fontSize: 11, padding: "4px 10px", cursor: "pointer" }}>Registrar pago</button>
+          )}
+        </div>
+      )}
+      {(c.pagos || []).length > 0 && (
+        <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 10 }}>
+          {(c.pagos || []).map((p) => (
+            <div key={p.id} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <span>{new Date(p.ts).toLocaleDateString("es-CO")} · {formatoBono(p.monto)}{p.por ? ` · ${p.por}` : ""}</span>
+              {esLider && onQuitarPago && <button onClick={() => onQuitarPago(c, p)} title="Quitar este pago (fue un error)" style={{ background: "none", border: "none", color: COLORS.textMuted, fontFamily: FONT_MONO, fontSize: 11, cursor: "pointer" }}>✕</button>}
+            </div>
+          ))}
         </div>
       )}
       {pausada ? (
@@ -2935,6 +2982,38 @@ function ComisionesView({ user, candidatos, usuarios, onUpdate, bonos }) {
   const asignarBono = (c, cambios) => {
     onUpdate(candidatos.map((x) => (x.id === c.id ? { ...x, ...cambios } : x)));
   };
+  // Solo el líder registra pagos. El primer pago fija el bono de ese contratado.
+  const registrarPago = (c, resumen) => {
+    if (!esLider) return;
+    const texto = window.prompt(`Monto pagado a ${nombreUsuarioPorId(c.agenteId, usuarios)} por ${c.nombre} (saldo ${formatoBono(resumen.saldo)}):`, String(resumen.saldo));
+    if (texto === null) return;
+    const monto = leerMontoBono(texto);
+    if (!monto) { window.alert("Monto no válido."); return; }
+    const pago = { id: "p" + Date.now(), monto, ts: Date.now(), por: user.nombre || user.id };
+    onUpdate(candidatos.map((x) => (x.id === c.id ? {
+      ...x, pagos: [...(x.pagos || []), pago], bonoFijado: typeof x.bonoFijado === "number" ? x.bonoFijado : resumen.bono,
+    } : x)));
+  };
+  const quitarPago = (c, p) => {
+    if (!esLider) return;
+    if (!window.confirm(`¿Quitar el pago de ${formatoBono(p.monto)} del ${new Date(p.ts).toLocaleDateString("es-CO")}?`)) return;
+    onUpdate(candidatos.map((x) => {
+      if (x.id !== c.id) return x;
+      const pagos = (x.pagos || []).filter((y) => y.id !== p.id);
+      // Si ya no quedan pagos, el bono vuelve a seguir la tabla.
+      return pagos.length ? { ...x, pagos } : { ...x, pagos: [], bonoFijado: null };
+    }));
+  };
+  const totales = (lista) => lista.reduce((t, c) => {
+    const r = resumenComision(c, bonos, diasTrabajadosComision(c));
+    return { ganado: t.ganado + r.ganado, pagado: t.pagado + r.pagado, saldo: t.saldo + r.saldo };
+  }, { ganado: 0, pagado: 0, saldo: 0 });
+  const LineaTotales = ({ t }) => (
+    <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted, textTransform: "none", letterSpacing: 0 }}>
+      Ganado <span style={{ color: COLORS.white }}>{formatoBono(t.ganado)}</span> · Pagado <span style={{ color: COLORS.white }}>{formatoBono(t.pagado)}</span> · Saldo <span style={{ color: COLORS.neonAmber }}>{formatoBono(t.saldo)}</span>
+    </span>
+  );
+  const propsTarjeta = { onPausar: pausar, onReanudar: reanudar, bonos, onAsignarBono: asignarBono, esLider, onRegistrarPago: registrarPago, onQuitarPago: quitarPago };
 
   if (propios.length === 0) {
     return (
@@ -2949,7 +3028,8 @@ function ComisionesView({ user, candidatos, usuarios, onUpdate, bonos }) {
     return (
       <div>
         <SectionTitle>Comisiones</SectionTitle>
-        {propios.map((c) => <TarjetaComision key={c.id} c={c} onPausar={pausar} onReanudar={reanudar} bonos={bonos} onAsignarBono={asignarBono} />)}
+        <Card style={{ marginBottom: 12 }}><LineaTotales t={totales(propios)} /></Card>
+        {propios.map((c) => <TarjetaComision key={c.id} c={c} {...propsTarjeta} />)}
       </div>
     );
   }
@@ -2963,15 +3043,19 @@ function ComisionesView({ user, candidatos, usuarios, onUpdate, bonos }) {
   return (
     <div>
       <SectionTitle>Comisiones</SectionTitle>
+      <Card style={{ marginBottom: 16 }}>
+        <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, letterSpacing: 1, marginBottom: 6 }}>TOTAL DEL EQUIPO</div>
+        <LineaTotales t={totales(propios)} />
+      </Card>
       {gruposIds.map((agenteId) => {
         const deEsteAgente = propios.filter((c) => c.agenteId === agenteId);
         if (deEsteAgente.length === 0) return null;
         return (
           <div key={agenteId} style={{ marginBottom: 24 }}>
             <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.neonBlue, letterSpacing: 1, marginBottom: 10, textTransform: "uppercase" }}>
-              {nombreUsuarioPorId(agenteId, usuarios)} ({deEsteAgente.length})
+              {nombreUsuarioPorId(agenteId, usuarios)} ({deEsteAgente.length}) · <LineaTotales t={totales(deEsteAgente)} />
             </div>
-            {deEsteAgente.map((c) => <TarjetaComision key={c.id} c={c} onPausar={pausar} onReanudar={reanudar} bonos={bonos} onAsignarBono={asignarBono} />)}
+            {deEsteAgente.map((c) => <TarjetaComision key={c.id} c={c} {...propsTarjeta} />)}
           </div>
         );
       })}
