@@ -12,7 +12,7 @@ const hace = (d) => ahora - d * E.DIA_MS - 1000
 // 1) Exclusividad por días desde el envío a entrevista.
 const env = (d) => ({ enviadoEntrevista: true, entrevistaAprobada: false, fechaEnvioEntrevista: hace(d) })
 assert.strictEqual(E.alertaExclusividad(env(2), ahora).nivel, 'ok')
-assert.strictEqual(E.alertaExclusividad(env(2), ahora).texto, 'En tiempo (2d)')
+assert.strictEqual(E.alertaExclusividad(env(2), ahora).texto, 'En tiempo: día 2 de 7')
 assert.strictEqual(E.alertaExclusividad(env(5), ahora).nivel, 'atencion')
 assert.strictEqual(E.alertaExclusividad(env(6), ahora).nivel, 'urgente')
 assert.strictEqual(E.alertaExclusividad(env(7), ahora).nivel, 'vencido')
