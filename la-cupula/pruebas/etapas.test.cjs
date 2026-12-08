@@ -45,4 +45,25 @@ assert.strictEqual(E.proximaFechaCandidato({ enviadoEntrevista: true, entrevista
 assert.strictEqual(E.proximaFechaCandidato({ poligrafoAprobado: true, documentosAprobados: true, fechaPoligrafo: '2026-12-01T09:00', fechaInicio: '2026-12-15T09:00' }, ahora).texto, 'Empieza a trabajar')
 assert.strictEqual(E.proximaFechaCandidato({ entrevistaAprobada: true, fechaInicio: '2026-12-01T09:00' }, ahora), null)
 console.log('OK 5: próxima fecha')
+
+// 5) Meta mensual: embudo por agente y avance contra 5 efectivas; mes por fecha de envío.
+const M = new Function(app.slice(desde, hasta) + '\nreturn { metricasAgenteMes, mesDe, moverMes, nombreMes };')()
+const dic = (d) => new Date(2026, 11, d, 12).getTime()
+const lista = [
+  { agenteId: 'lucas', fechaEnvioEntrevista: dic(1), enviadoEntrevista: true, entrevistaAprobada: true, documentosAprobados: true, poligrafoAprobado: true, fechaInicio: '2026-12-03T09:00' },
+  { agenteId: 'lucas', fechaEnvioEntrevista: dic(2), enviadoEntrevista: true, entrevistaAprobada: true, documentosAprobados: true, poligrafoAprobado: true, fechaInicio: '2026-12-04T09:00', sePresento: false },
+  { agenteId: 'lucas', fechaEnvioEntrevista: dic(2), enviadoEntrevista: true, entrevistaAprobada: false },
+  { agenteId: 'lucas', fechaEnvioEntrevista: new Date(2026, 10, 20).getTime(), enviadoEntrevista: true, entrevistaAprobada: true },
+  { agenteId: 'vini', fechaEnvioEntrevista: dic(1), enviadoEntrevista: true },
+  { agenteId: 'lucas', fechaEnvioEntrevista: dic(1), eliminado: true },
+]
+const m = M.metricasAgenteMes(lista, 'lucas', '2026-12', () => 5, ahora)
+assert.deepStrictEqual([m.enviados, m.entrevista, m.documentos, m.poligrafo, m.inicio, m.efectivas, m.faltan, m.pctMeta], [3, 2, 2, 2, 1, 1, 4, 20])
+assert.strictEqual(m.alertas, 1, 'el enviado el 2/12 sin entrevista aprobada lleva 6 días')
+assert.strictEqual(M.metricasAgenteMes(lista, 'lucas', '2026-11', () => 5, ahora).enviados, 1)
+assert.strictEqual(M.metricasAgenteMes([], 'x', '2026-12', () => 0, ahora).pctEfectividad, 0)
+assert.strictEqual(M.moverMes('2026-12', 1), '2027-01')
+assert.strictEqual(M.moverMes('2026-01', -1), '2025-12')
+assert.strictEqual(M.nombreMes('2026-12'), 'Diciembre 2026')
+console.log('OK 5: meta mensual y embudo')
 console.log('TODO OK')
