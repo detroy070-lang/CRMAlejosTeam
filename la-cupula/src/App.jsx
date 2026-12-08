@@ -1103,7 +1103,7 @@ function useIsMobile() {
 
 function Sidebar({ user, active, setActive, onLogout, isMobile, abierto, onCerrar, mensajesNoLeidos = 0 }) {
   const itemsLider = [
-    { id: "dashboard", label: "Inicio" }, { id: "trafico", label: "Tráfico" },
+    { id: "hoy", label: "Hoy" }, { id: "dashboard", label: "Resumen" }, { id: "trafico", label: "Tráfico" },
     { id: "importar", label: "Importar" },
     { id: "asistencia", label: "Asistencia" },
     { id: "candidatos", label: "Candidatos" }, { id: "comisiones", label: "Comisiones" }, { id: "bonos", label: "Bonos" }, { id: "tareas", label: "Tareas" },
@@ -1112,7 +1112,7 @@ function Sidebar({ user, active, setActive, onLogout, isMobile, abierto, onCerra
     { id: "papelera", label: "Papelera" }, { id: "usuarios", label: "Usuarios" },
   ];
   const itemsAgente = [
-    { id: "dashboard", label: "Inicio" }, { id: "trafico", label: "Tráfico" },
+    { id: "hoy", label: "Hoy" }, { id: "dashboard", label: "Resumen" }, { id: "trafico", label: "Tráfico" },
     { id: "candidatos", label: "Candidatos" }, { id: "comisiones", label: "Comisiones" }, { id: "bonos", label: "Bonos" },
     { id: "tareas", label: "Mis tareas" }, { id: "ranking", label: "Ranking" },
     { id: "chat", label: "Chat" },
@@ -1356,14 +1356,14 @@ function DashboardAgente({ user, tareas, candidatos }) {
   );
 }
 
-function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUsuarios }) {
+function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUsuarios, filtroInicial }) {
   const [nombre, setNombre] = useState("");
   const [telefono, setTelefono] = useState("");
   const [pais, setPais] = useState("");
   const [verTodos, setVerTodos] = useState(user.rol === "lider");
   const [filtroAgenteTrafico, setFiltroAgenteTrafico] = useState("todos");
   const [busqueda, setBusqueda] = useState("");
-  const [filtro, setFiltro] = useState("todos");
+  const [filtro, setFiltro] = useState(filtroInicial || "todos");
   const [filtroPais, setFiltroPais] = useState("todos");
   const [fechaSeleccionada, setFechaSeleccionada] = useState(todayStr());
   const [mostrarAnteriores, setMostrarAnteriores] = useState(false);
@@ -2149,6 +2149,28 @@ function fechaCorta(valor) {
 }
 // ===== Fin seguimiento del proceso (lógica) =====
 
+// ===== Hoy (lógica) =====
+// Resumen de lo que hay que hacer hoy. Solo LEE los datos: no guarda ni cambia nada,
+// y usa el mismo cálculo del reparto (no cambia el orden ni el turno).
+// - proximo: a quién le toca el próximo contacto (null si aún no hay asistencia de hoy).
+// - porLlamar: contactos de hoy sin ningún intento de llamada marcado (de este agente,
+//   o de todos si es el líder).
+// - alertas: candidatos con exclusividad en atención (día 5-6) o vencida (día 7+),
+//   los vencidos primero.
+function resumenHoy({ user, candidatos, usuarios, puntero, asistenciaHoy, hoy, ahora }) {
+  const esLider = user && user.rol === "lider";
+  const orden = ordenAsignacion(usuarios);
+  const proximo = asistenciaHoy ? (calcularSiguientesAsignaciones(1, puntero, asistenciaHoy, orden).asignaciones[0] || null) : null;
+  const visibles = (candidatos || []).filter((c) => c && !c.eliminado && (esLider || c.agenteId === user.id));
+  const porLlamar = visibles.filter((c) => c.fecha === hoy && !c.llamado && !c.desechado && !c.enviadoEntrevista);
+  const alertas = visibles
+    .map((c) => ({ c, alerta: alertaExclusividad(c, ahora) }))
+    .filter(({ alerta }) => alerta && alerta.nivel !== "ok")
+    .sort((a, b) => b.alerta.dias - a.alerta.dias);
+  return { esLider, proximo, hayAsistencia: !!asistenciaHoy, porLlamar, alertas };
+}
+// ===== Fin Hoy (lógica) =====
+
 const ETAPAS_PIPELINE = [
   { id: "entrevista", label: "Esperando entrevista", color: COLORS.neonBlue },
   { id: "documentos", label: "En revisión de documentos", color: COLORS.neonBlue },
@@ -2248,8 +2270,96 @@ function ComentariosYDocumentos({ user, candidato, onActualizar }) {
   );
 }
 
-function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios }) {
-  const [filtroEtapa, setFiltroEtapa] = useState("todos");
+
+// Pantalla "Hoy": lo primero que ve cada persona al entrar. Cada bloque tiene un botón
+// que lleva a la pantalla donde se hace la acción (aquí no se modifica nada).
+function HoyView({ user, candidatos, usuarios, puntero, asistenciaHoy, onIr }) {
+  const r = resumenHoy({ user, candidatos, usuarios, puntero, asistenciaHoy, hoy: todayStr(), ahora: Date.now() });
+  const nombreDe = (id) => nombreUsuarioPorId(id, usuarios);
+  const vencidas = r.alertas.filter((a) => a.alerta.nivel === "vencido").length;
+  const enAtencion = r.alertas.length - vencidas;
+  const titulo = { fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, letterSpacing: 1, marginBottom: 10 };
+  const fila = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "8px 0", borderBottom: `1px solid ${COLORS.border}` };
+  const texto = { fontFamily: FONT_BODY, fontSize: 14, color: COLORS.white, fontWeight: 600 };
+  const sub = { fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted };
+  const MAX = 8;
+  const fechaLarga = new Date().toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" });
+  const fechaHoy = fechaLarga.charAt(0).toUpperCase() + fechaLarga.slice(1);
+
+  let proximoTexto;
+  if (!r.hayAsistencia) proximoTexto = r.esLider ? "Primero guarda la asistencia de hoy." : "El líder aún no pasa la asistencia de hoy.";
+  else if (!r.proximo) proximoTexto = "Nadie está presente hoy para recibir contactos.";
+  else if (r.proximo === user.id) proximoTexto = "Te toca a ti.";
+  else proximoTexto = nombreDe(r.proximo);
+
+  return (
+    <div>
+      <SectionTitle>Hoy</SectionTitle>
+      <div style={{ ...sub, marginTop: -10, marginBottom: 18 }}>{fechaHoy}</div>
+
+      <Card style={{ marginBottom: 14 }}>
+        <CornerFrame color={r.proximo ? COLORS.neonSuccess : COLORS.neonAmber} size={14} thickness={2} />
+        <div style={titulo}>PRÓXIMO CONTACTO PARA</div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <div style={{ fontFamily: FONT_DISPLAY, fontSize: 26, color: r.proximo ? COLORS.white : COLORS.neonAmber }}>{proximoTexto}</div>
+          {r.esLider && (r.hayAsistencia
+            ? <NeonButton small active onClick={() => onIr("importar")}>Importar contactos →</NeonButton>
+            : <NeonButton small active onClick={() => onIr("asistencia")}>Pasar asistencia →</NeonButton>)}
+        </div>
+      </Card>
+
+      <Card style={{ marginBottom: 14 }}>
+        <CornerFrame color={r.porLlamar.length ? COLORS.neonAmber : COLORS.neonSuccess} size={14} thickness={2} />
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 6 }}>
+          <div style={{ ...titulo, marginBottom: 0 }}>POR LLAMAR HOY</div>
+          <Badge color={r.porLlamar.length ? COLORS.neonAmber : COLORS.neonSuccess}>{r.porLlamar.length ? `Faltan ${r.porLlamar.length}` : "Al día"}</Badge>
+        </div>
+        {r.porLlamar.length === 0 && <div style={sub}>No hay contactos de hoy sin llamar.</div>}
+        {r.porLlamar.slice(0, MAX).map((c) => (
+          <div key={c.id} style={fila}>
+            <div>
+              <div style={texto}>{c.nombre}</div>
+              <div style={sub}>{[c.pais, r.esLider ? nombreDe(c.agenteId) : null].filter(Boolean).join(" · ")}</div>
+            </div>
+          </div>
+        ))}
+        {r.porLlamar.length > MAX && <div style={{ ...sub, paddingTop: 8 }}>y {r.porLlamar.length - MAX} más</div>}
+        {r.porLlamar.length > 0 && (
+          <div style={{ marginTop: 12 }}><NeonButton small active onClick={() => onIr("trafico", "pendientes")}>Llamar ahora →</NeonButton></div>
+        )}
+      </Card>
+
+      <Card>
+        <CornerFrame color={vencidas ? COLORS.neonRed : enAtencion ? COLORS.neonAmber : COLORS.neonSuccess} size={14} thickness={2} />
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 6 }}>
+          <div style={{ ...titulo, marginBottom: 0 }}>EXCLUSIVIDAD</div>
+          <div style={{ display: "flex", gap: 6 }}>
+            {vencidas > 0 && <Badge color={COLORS.neonRed}>{vencidas === 1 ? "1 vencida" : `${vencidas} vencidas`}</Badge>}
+            {enAtencion > 0 && <Badge color={COLORS.neonAmber}>{enAtencion} en atención</Badge>}
+            {r.alertas.length === 0 && <Badge color={COLORS.neonSuccess}>Todo en tiempo</Badge>}
+          </div>
+        </div>
+        {r.alertas.length === 0 && <div style={sub}>Ningún candidato está cerca de perder la exclusividad.</div>}
+        {r.alertas.slice(0, MAX).map(({ c, alerta }) => (
+          <div key={c.id} style={fila}>
+            <div>
+              <div style={texto}>{c.nombre}</div>
+              {r.esLider && <div style={sub}>{nombreDe(c.agenteId)}</div>}
+            </div>
+            <Badge color={alerta.nivel === "vencido" ? COLORS.neonRed : COLORS.neonAmber}>{alerta.texto}</Badge>
+          </div>
+        ))}
+        {r.alertas.length > MAX && <div style={{ ...sub, paddingTop: 8 }}>y {r.alertas.length - MAX} más</div>}
+        {r.alertas.length > 0 && (
+          <div style={{ marginTop: 12 }}><NeonButton small active onClick={() => onIr("candidatos", "alerta")}>{r.esLider ? "Revisar entrevistas →" : "Ver mis candidatos →"}</NeonButton></div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios, filtroInicial }) {
+  const [filtroEtapa, setFiltroEtapa] = useState(filtroInicial || "todos");
   const [filtroAgente, setFiltroAgente] = useState("todos");
   const [busqueda, setBusqueda] = useState("");
 
@@ -8548,7 +8658,10 @@ export default function LaCupula() {
   const [bonos, setBonos] = useState({});
   const [ultimaImportacion, setUltimaImportacion] = useState(null);
   const [session, setSession] = useState(null);
-  const [active, setActive] = useState("dashboard");
+  const [active, setActiveBase] = useState("hoy");
+  // Filtro con el que abre una pantalla cuando se llega desde un botón de "Hoy".
+  const [filtroDestino, setFiltroDestino] = useState(null);
+  const setActive = useCallback((id, filtro) => { setFiltroDestino(filtro || null); setActiveBase(id); }, []);
   const [loading, setLoading] = useState(true);
   // Última versión conocida de cada lista, para saber qué registros cambió cada guardado.
   const usersRef = useRef(null);
@@ -8683,7 +8796,7 @@ export default function LaCupula() {
     try { window.localStorage.setItem(SESION_STORAGE_KEY, JSON.stringify({ userId: u.id, ts: Date.now() })); } catch (e) {}
   };
   const handleLogout = () => {
-    setSession(null); setActive("dashboard");
+    setSession(null); setActive("hoy");
     try { window.localStorage.removeItem(SESION_STORAGE_KEY); } catch (e) {}
   };
   // Cada "update" guarda solo los registros que cambiaron (ver escribirLista).
@@ -8801,9 +8914,10 @@ export default function LaCupula() {
         mensajesNoLeidos={mensajesNoLeidos}
       />
       <div style={{ flex: 1, padding: isMobile ? "16px" : "28px 32px", overflowY: "auto", minWidth: 0, boxSizing: "border-box" }}>
+        {active === "hoy" && <HoyView user={session} candidatos={candidatos} usuarios={usuariosActivos} puntero={puntero} asistenciaHoy={(asistencia || {})[todayStr()] || null} onIr={setActive} />}
         {active === "dashboard" && session.rol === "lider" && <DashboardLider candidatos={candidatos} tareas={tareas} usuarios={usuariosActivos} />}
         {active === "dashboard" && session.rol === "agente" && <DashboardAgente user={session} tareas={tareas} candidatos={candidatos} />}
-        {active === "trafico" && <TraficoView user={session} candidatos={candidatos} onUpdate={updateCandidatos} esLider={session.rol === "lider"} usuarios={usuariosActivos} onUpdateUsuarios={updateUsersActivos} />}
+        {active === "trafico" && <TraficoView filtroInicial={filtroDestino} user={session} candidatos={candidatos} onUpdate={updateCandidatos} esLider={session.rol === "lider"} usuarios={usuariosActivos} onUpdateUsuarios={updateUsersActivos} />}
         {active === "importar" && session.rol === "lider" && (
           <ImportarContactosView
             candidatos={candidatos} onUpdateCandidatos={updateCandidatos} puntero={puntero} onUpdatePuntero={updatePuntero}
@@ -8818,7 +8932,7 @@ export default function LaCupula() {
           />
         )}
         {active === "asistencia" && session.rol === "lider" && <AsistenciaView usuarios={usuariosActivos} asistencia={asistencia} onUpdateAsistencia={updateAsistencia} onUpdateUsuarios={updateUsersActivos} />}
-        {active === "candidatos" && <CandidatosView user={session} candidatos={candidatos} onUpdate={updateCandidatos} usuarios={usuariosActivos} onUpdateUsuarios={updateUsersActivos} />}
+        {active === "candidatos" && <CandidatosView filtroInicial={filtroDestino} user={session} candidatos={candidatos} onUpdate={updateCandidatos} usuarios={usuariosActivos} onUpdateUsuarios={updateUsersActivos} />}
         {active === "comisiones" && <ComisionesView user={session} candidatos={candidatos} usuarios={usuariosActivos} onUpdate={updateCandidatos} bonos={bonos} />}
         {active === "bonos" && <BonosView user={session} bonos={bonos} onGuardarBono={guardarBono} />}
         {active === "tareas" && <TareasView user={session} tareas={tareas} onUpdate={updateTareas} usuarios={usuariosActivos} onUpdateUsuarios={updateUsersActivos} />}
