@@ -5,7 +5,7 @@ const assert = require('assert')
 const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'App.jsx'), 'utf8')
 const desde = app.indexOf('const DIA_MS')
 const hasta = app.indexOf('// ===== Fin seguimiento del proceso (lógica) =====')
-const E = new Function(app.slice(desde, hasta) + '\nreturn { alertaExclusividad, inicioYaLlego, contratacionEfectiva, DIA_MS };')()
+const E = new Function(app.slice(desde, hasta) + '\nreturn { alertaExclusividad, inicioYaLlego, contratacionEfectiva, proximaFechaCandidato, DIA_MS };')()
 const ahora = Date.UTC(2026, 11, 8, 15, 0)
 const hace = (d) => ahora - d * E.DIA_MS - 1000
 
@@ -38,4 +38,11 @@ assert.strictEqual(E.contratacionEfectiva({ fechaInicio: 'x', sePresento: true }
 assert.strictEqual(E.contratacionEfectiva({ fechaInicio: 'x', sePresento: false }, 30), false)
 assert.strictEqual(E.contratacionEfectiva({ fechaInicio: null }, 30), false)
 console.log('OK 4: contratación efectiva')
+// 5) Próxima fecha (vista corta de Candidatos).
+assert.strictEqual(E.proximaFechaCandidato({}, ahora), null)
+assert.strictEqual(E.proximaFechaCandidato({ enviadoEntrevista: true, fechaEnvioEntrevista: ahora - E.DIA_MS }, ahora).fecha, ahora + 6 * E.DIA_MS)
+assert.strictEqual(E.proximaFechaCandidato({ enviadoEntrevista: true, entrevistaAprobada: true, documentosAprobados: true, fechaPoligrafo: '2026-12-10T09:00' }, ahora).texto, 'Cita de polígrafo')
+assert.strictEqual(E.proximaFechaCandidato({ poligrafoAprobado: true, documentosAprobados: true, fechaPoligrafo: '2026-12-01T09:00', fechaInicio: '2026-12-15T09:00' }, ahora).texto, 'Empieza a trabajar')
+assert.strictEqual(E.proximaFechaCandidato({ entrevistaAprobada: true, fechaInicio: '2026-12-01T09:00' }, ahora), null)
+console.log('OK 5: próxima fecha')
 console.log('TODO OK')

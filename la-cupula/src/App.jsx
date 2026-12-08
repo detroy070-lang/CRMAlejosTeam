@@ -2143,6 +2143,20 @@ function contratacionEfectiva(c, diasTrabajados) {
   if (!c || !c.fechaInicio || c.sePresento === false) return false;
   return diasTrabajados >= 2;
 }
+// Próxima fecha importante de un candidato, para la vista corta de Candidatos.
+// Orden: cita de polígrafo pendiente, inicio de trabajo por llegar, fin de la exclusividad
+// (7 días desde el envío a entrevista). Devuelve null si no hay ninguna por delante.
+function proximaFechaCandidato(c, ahora) {
+  if (!c) return null;
+  const hoy = ahora || Date.now();
+  const poligrafo = aTiempo(c.fechaPoligrafo);
+  if (poligrafo !== null && !c.poligrafoAprobado && c.documentosAprobados) return { texto: "Cita de polígrafo", fecha: poligrafo };
+  const inicio = aTiempo(c.fechaInicio);
+  if (inicio !== null && inicio > hoy) return { texto: "Empieza a trabajar", fecha: inicio };
+  const envio = aTiempo(c.fechaEnvioEntrevista);
+  if (c.enviadoEntrevista && !c.entrevistaAprobada && envio !== null) return { texto: "Vence la exclusividad", fecha: envio + 7 * DIA_MS };
+  return null;
+}
 function fechaCorta(valor) {
   const t = aTiempo(valor);
   return t === null ? "" : new Date(t).toLocaleDateString("es-CO", { day: "2-digit", month: "2-digit" });
@@ -2358,10 +2372,27 @@ function HoyView({ user, candidatos, usuarios, puntero, asistenciaHoy, onIr }) {
   );
 }
 
+// Columnas de la vista corta de Candidatos (nombre, proyecto, vacante, etapa, próxima fecha, botón).
+const COLUMNAS_CANDIDATOS = "1.6fr 1.1fr 1.2fr 1.2fr 1.5fr 96px";
+function CeldaCandidato({ etiqueta, movil, children }) {
+  return (
+    <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.white, minWidth: 0 }}>
+      {movil && <span style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted }}>{etiqueta}: </span>}
+      {children}
+    </div>
+  );
+}
+
 function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios, filtroInicial }) {
   const [filtroEtapa, setFiltroEtapa] = useState(filtroInicial || "todos");
   const [filtroAgente, setFiltroAgente] = useState("todos");
   const [busqueda, setBusqueda] = useState("");
+  // Vista corta por defecto: solo nombre, proyecto, vacante, etapa y próxima fecha.
+  // "Ver más" abre el detalle de un candidato; "Ver todo el detalle" los abre todos.
+  const [abiertos, setAbiertos] = useState({});
+  const [todoAbierto, setTodoAbierto] = useState(false);
+  const isMobile = useIsMobile();
+  const alternarAbierto = (id) => setAbiertos((a) => ({ ...a, [id]: !a[id] }));
 
   const nombreDe = (id) => nombreUsuarioPorId(id, usuarios);
   const agentes = usuarios.filter((u) => u.rol === "agente");
@@ -2444,6 +2475,19 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
         <Card><div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted, textAlign: "center", padding: "10px 0" }}>No hay candidatos en esta etapa todavía.</div></Card>
       )}
 
+      {filtrados.length > 0 && (
+        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
+          <NeonButton small active={todoAbierto} onClick={() => { setTodoAbierto(!todoAbierto); setAbiertos({}); }}>
+            {todoAbierto ? "Ver solo lo principal" : "Ver todo el detalle"}
+          </NeonButton>
+        </div>
+      )}
+      {filtrados.length > 0 && !isMobile && (
+        <div style={{ display: "grid", gridTemplateColumns: COLUMNAS_CANDIDATOS, gap: 12, padding: "0 21px 6px", fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, letterSpacing: 1 }}>
+          <span>NOMBRE</span><span>PROYECTO</span><span>VACANTE</span><span>ETAPA</span><span>PRÓXIMA FECHA</span><span />
+        </div>
+      )}
+
       {filtrados.map((c) => {
         const etapa = etapaDe(c);
         const listo = c.poligrafoAprobado;
@@ -2451,6 +2495,8 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
         const colorAlerta = alerta && { ok: COLORS.textMuted, atencion: COLORS.neonAmber, urgente: COLORS.neonAmber, vencido: COLORS.neonRed }[alerta.nivel];
         const diasTrab = c.fechaInicio && c.sePresento !== false ? diasTrabajadosComision(c) : 0;
         const efectiva = contratacionEfectiva(c, diasTrab);
+        const proxima = proximaFechaCandidato(c);
+        const abierto = todoAbierto || !!abiertos[c.id];
         const hitos = [
           ["Enviado a entrevista", c.fechaEnvioEntrevista], ["Entrevista aprobada", c.fechaEntrevistaAprobada], ["Documentos aprobados", c.fechaDocumentosAprobados],
           ["Cita de polígrafo", c.fechaPoligrafo], ["Polígrafo aprobado", c.fechaPoligrafoAprobado], ["Empieza a trabajar", c.fechaInicio],
@@ -2462,20 +2508,34 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
             border: listo ? `1px solid ${COLORS.neonAmber}` : `1px solid ${COLORS.border}`,
           }}>
             <CornerFrame color={listo ? COLORS.neonAmber : COLORS.steel} size={14} thickness={2} />
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10 }}>
-              <div>
+            <div style={isMobile
+              ? { display: "flex", flexDirection: "column", gap: 4 }
+              : { display: "grid", gridTemplateColumns: COLUMNAS_CANDIDATOS, gap: 12, alignItems: "center" }}>
+              <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: 15, color: COLORS.white, fontWeight: 700, fontFamily: FONT_BODY }}>{c.nombre}</div>
-                <div style={{ fontSize: 12, color: COLORS.textMuted, fontFamily: FONT_MONO }}>
-                  {c.telefono} · Agente: {nombreDe(c.agenteId)}
-                </div>
+                {user.rol === "lider" && <div style={{ fontSize: 11, color: COLORS.textMuted, fontFamily: FONT_MONO }}>Agente: {nombreDe(c.agenteId)}</div>}
               </div>
-              <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-                <Badge color={ETAPAS_PIPELINE.find((e) => e.id === etapa)?.color}>{ETAPAS_PIPELINE.find((e) => e.id === etapa)?.label}</Badge>
-                {alerta && <Badge color={colorAlerta}>{alerta.texto}</Badge>}
-                {user.rol === "lider" && (
-                  <button onClick={() => sacarDeCandidatos(c)} title="Sacar de Candidatos (no pasó, no siguió, etc.)" style={{ background: "none", border: "none", color: COLORS.textMuted, fontFamily: FONT_MONO, fontSize: 11, cursor: "pointer" }}>🗑</button>
-                )}
+              <CeldaCandidato etiqueta="Proyecto" movil={isMobile}>{c.bonoProyecto || "—"}</CeldaCandidato>
+              <CeldaCandidato etiqueta="Vacante" movil={isMobile}>{c.bonoVacante || "—"}</CeldaCandidato>
+              <div><Badge color={ETAPAS_PIPELINE.find((e) => e.id === etapa)?.color}>{ETAPAS_PIPELINE.find((e) => e.id === etapa)?.label}</Badge></div>
+              <CeldaCandidato etiqueta="Próxima fecha" movil={isMobile}>
+                {proxima ? `${proxima.texto}: ${fechaCorta(proxima.fecha)}` : "—"}
+                {alerta && alerta.nivel !== "ok" && <div style={{ marginTop: 4 }}><Badge color={colorAlerta}>{alerta.texto}</Badge></div>}
+              </CeldaCandidato>
+              <div style={{ textAlign: isMobile ? "left" : "right" }}>
+                <button onClick={() => alternarAbierto(c.id)} style={{ background: "none", border: `1px solid ${COLORS.steel}`, borderRadius: 4, color: COLORS.white, fontFamily: FONT_MONO, fontSize: 11, padding: "5px 10px", cursor: "pointer", whiteSpace: "nowrap" }}>
+                  {abierto ? "Ver menos ▴" : "Ver más ▾"}
+                </button>
               </div>
+            </div>
+            {abierto && (<div style={{ marginTop: 12, paddingTop: 10, borderTop: `1px solid ${COLORS.border}55` }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+              <div style={{ fontSize: 12, color: COLORS.textMuted, fontFamily: FONT_MONO }}>
+                {c.telefono} · Agente: {nombreDe(c.agenteId)}
+              </div>
+              {user.rol === "lider" && (
+                <button onClick={() => sacarDeCandidatos(c)} title="Sacar de Candidatos (no pasó, no siguió, etc.)" style={{ background: "none", border: "none", color: COLORS.textMuted, fontFamily: FONT_MONO, fontSize: 11, cursor: "pointer" }}>🗑 Sacar de Candidatos</button>
+              )}
             </div>
 
             {hitos.length > 0 && (
@@ -2548,6 +2608,7 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
               </div>
             )}
             <ComentariosYDocumentos user={user} candidato={c} onActualizar={actualizar} />
+            </div>)}
           </Card>
         );
       })}
