@@ -1106,14 +1106,14 @@ function Sidebar({ user, active, setActive, onLogout, isMobile, abierto, onCerra
     { id: "dashboard", label: "Dashboard" }, { id: "trafico", label: "Tráfico" },
     { id: "importar", label: "Importar" },
     { id: "asistencia", label: "Asistencia" },
-    { id: "candidatos", label: "Candidatos" }, { id: "comisiones", label: "Comisiones" }, { id: "tareas", label: "Tareas" },
+    { id: "candidatos", label: "Candidatos" }, { id: "comisiones", label: "Comisiones" }, { id: "bonos", label: "Bonos" }, { id: "tareas", label: "Tareas" },
     { id: "ranking", label: "Ranking" }, { id: "chat", label: "Chat" },
     { id: "cupulaai", label: "Cúpula AI" }, { id: "juego", label: "Cúpula Games" },
     { id: "papelera", label: "Papelera" }, { id: "usuarios", label: "Usuarios" },
   ];
   const itemsAgente = [
     { id: "dashboard", label: "Dashboard" }, { id: "trafico", label: "Tráfico" },
-    { id: "candidatos", label: "Candidatos" }, { id: "comisiones", label: "Comisiones" },
+    { id: "candidatos", label: "Candidatos" }, { id: "comisiones", label: "Comisiones" }, { id: "bonos", label: "Bonos" },
     { id: "tareas", label: "Mis tareas" }, { id: "ranking", label: "Ranking" },
     { id: "chat", label: "Chat" },
     { id: "cupulaai", label: "Cúpula AI" }, { id: "juego", label: "Cúpula Games" },
@@ -2472,6 +2472,88 @@ function NuevaTareaForm({ usuarios, onCrear }) {
   );
 }
 
+// ===== Tabulador de bonos =====
+// Bono base por proyecto y vacante, copiado de la hoja "Tabulador_Bonos" (diciembre 2026, 75 filas).
+// Estos valores viven en el código, así que no se escribe nada en Firebase al publicar.
+// Cuando el líder cambia un monto (o agrega una combinación nueva), solo ese cambio se guarda en
+// "bonos_<versión>_reg/<proyecto||vacante>". Si se "restaura", se quita ese cambio y vuelve el valor
+// de la hoja. Nunca se toca ningún otro dato.
+const PROYECTO_GENERAL = "Proyectos Generales / Otros";
+const TABULADOR_BONOS_BASE = {
+  "Paraguay": { "Retención": 400, "TL de retención": 600, "TL de sales": 400, "Sales con experiencia": 150, "Sales sin experiencia": 100, "Brujos": 100, "TL de ventas": 400 },
+  "Asunción": { "Retención": 400, "TL de retención": 600, "TL de sales": 400, "Sales con experiencia": 150, "Sales sin experiencia": 100, "Brujos": 100, "TL de ventas": 400 },
+  "Colombia": { "Retención": 500, "TL de retención": 800, "TL de sales": 400, "Sales con experiencia": 200, "Sales sin experiencia": 100, "Brujos": 100 },
+  "José Medellín": { "Retención": 500, "TL de retención": 800, "TL de sales": 400, "Sales con experiencia": 200, "Sales sin experiencia": 100, "Brujos": 100 },
+  "José Cali": { "Retención": 500, "TL de retención": 800, "TL de sales": 400, "Sales con experiencia": 200, "Sales sin experiencia": 100, "Brujos": 100 },
+  "Cali": { "Retención": 500, "TL de retención": 800, "TL de sales": 400, "Sales con experiencia": 200, "Sales sin experiencia": 100, "Brujos": 100 },
+  "Dobrov": { "Retención": 500, "TL de retención": 800, "TL de sales": 400, "Sales con experiencia": 200, "Sales sin experiencia": 100, "Brujos": 100 },
+  "República Dominicana": { "Retención": 400, "TL de retención": 600, "TL de sales": 400, "Sales con experiencia": 300, "Sales sin experiencia": 300, "Sales": 300, "Brujos": 100 },
+  "Alemán e Italiano": { "Retención": 500, "TL de retención": 800, "TL de sales": 400, "Sales con experiencia": 400, "Sales sin experiencia": 400, "Brujos": 100 },
+  [PROYECTO_GENERAL]: { "Retención": 500, "TL de retención": 800, "TL de sales": 400, "Sales con experiencia": 200, "Sales sin experiencia": 100, "Brujos": 100, "TL de ventas": 400 },
+  "Brujos": { "Retención": 100, "TL de retención": 100, "TL de sales": 100, "Sales con experiencia": 100, "Sales sin experiencia": 100, "Brujos": 100 },
+  "Annie": { "FTD Portugués con experiencia": 200, "FTD Portugués sin experiencia": 200, "Sales con experiencia": 200, "Sales sin experiencia": 200 },
+  "Mario": { "Retención": 500 },
+};
+// Listado oficial de proyectos de la hoja (los que no tienen fila propia usan "Proyectos Generales / Otros").
+const PROYECTOS_OFICIALES = [
+  "José Medellín", "José Cali", "Leo", "Sokolov", "Novikov", "Bárbara", "Andrés", "Antonio", "Paraguay",
+  "Pagani", "Asunción", "Damián", "Retención", "Masha", "BOVK", "Mario", "Colombia", "Cali",
+  "Alemán e Italiano", "República Dominicana", "Dobrov", "Brujos", "Annie",
+];
+const VACANTES_OFICIALES = [
+  "Retención", "TL de retención", "Sales con experiencia", "Sales sin experiencia", "TL de sales",
+  "Brujos", "FTD Portugués con experiencia", "FTD Portugués sin experiencia", "TL de ventas", "Sales",
+];
+
+function claveBono(proyecto, vacante) { return `${proyecto}||${vacante}`; }
+
+// Tabla completa (hoja + cambios del líder). cambios = { "<proyecto||vacante>": { proyecto, vacante, monto, por, ts } }
+function tabuladorEfectivo(cambios) {
+  const filas = new Map();
+  for (const [proyecto, vacantes] of Object.entries(TABULADOR_BONOS_BASE)) {
+    for (const [vacante, monto] of Object.entries(vacantes)) {
+      filas.set(claveBono(proyecto, vacante), { proyecto, vacante, monto, montoHoja: monto, editado: null });
+    }
+  }
+  for (const [clave, cambio] of Object.entries(cambios || {})) {
+    if (!cambio || typeof cambio.monto !== "number" || !Number.isFinite(cambio.monto) || cambio.monto < 0) continue;
+    const previa = filas.get(clave);
+    if (previa) filas.set(clave, { ...previa, monto: cambio.monto, editado: cambio });
+    else if (cambio.proyecto && cambio.vacante) filas.set(clave, { proyecto: cambio.proyecto, vacante: cambio.vacante, monto: cambio.monto, montoHoja: null, editado: cambio });
+  }
+  return Array.from(filas.values());
+}
+
+// Bono base de un proyecto + vacante. Si el proyecto no tiene esa vacante, usa "Proyectos Generales / Otros".
+// Devuelve null si no hay datos suficientes.
+function bonoBase(proyecto, vacante, cambios) {
+  if (!proyecto || !vacante) return null;
+  const tabla = tabuladorEfectivo(cambios);
+  const exacta = tabla.find((f) => f.proyecto === proyecto && f.vacante === vacante);
+  if (exacta) return { monto: exacta.monto, proyectoUsado: proyecto };
+  const general = tabla.find((f) => f.proyecto === PROYECTO_GENERAL && f.vacante === vacante);
+  if (general) return { monto: general.monto, proyectoUsado: PROYECTO_GENERAL };
+  return null;
+}
+
+// Lo ganado según los checkpoints de Comisiones: día 10 = mitad del bono, día 20 = bono completo.
+function bonoGanadoPorDias(monto, dias) {
+  if (typeof monto !== "number" || !(monto > 0)) return 0;
+  if (dias >= 20) return monto;
+  if (dias >= 10) return Math.round(monto / 2);
+  return 0;
+}
+
+// Valida lo que escribe el líder ("$ 1.200", "1200", "350,5"). Devuelve número entero o null.
+function leerMontoBono(texto) {
+  const limpio = String(texto == null ? "" : texto).replace(/[$\s.]/g, "").replace(",", ".");
+  if (!/^\d+(\.\d+)?$/.test(limpio)) return null;
+  const n = Math.round(Number(limpio));
+  return Number.isFinite(n) && n >= 0 && n <= 100000 ? n : null;
+}
+function formatoBono(n) { return typeof n === "number" ? `$${n.toLocaleString("es-CO")}` : "—"; }
+// ===== Fin tabulador de bonos (lógica) =====
+
 // ===== Sistema de comisiones =====
 // Se comisiona por retención: cuánto tiempo dura trabajando un candidato ya contratado
 // (fechaInicio, la fecha que fija el agente una vez pasa polígrafo y el líder se lo reenvía).
@@ -2515,8 +2597,13 @@ function BarraProgresoComision({ dias }) {
   );
 }
 
-function TarjetaComision({ c, onPausar, onReanudar }) {
+function TarjetaComision({ c, onPausar, onReanudar, bonos, onAsignarBono }) {
   const dias = diasTrabajadosComision(c);
+  const bono = bonoBase(c.bonoProyecto, c.bonoVacante, bonos);
+  const ganado = bono ? bonoGanadoPorDias(bono.monto, dias) : 0;
+  const selector = { background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "5px 8px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 12, outline: "none" };
+  const proyectosLista = Array.from(new Set([...PROYECTOS_OFICIALES, ...Object.keys(TABULADOR_BONOS_BASE), ...tabuladorEfectivo(bonos).map((f) => f.proyecto), ...(c.bonoProyecto ? [c.bonoProyecto] : [])]));
+  const vacantesLista = Array.from(new Set([...VACANTES_OFICIALES, ...tabuladorEfectivo(bonos).map((f) => f.vacante), ...(c.bonoVacante ? [c.bonoVacante] : [])]));
   const checkpoint = checkpointComisionActual(dias);
   const pausada = !!c.comisionPausada;
   return (
@@ -2538,6 +2625,23 @@ function TarjetaComision({ c, onPausar, onReanudar }) {
       <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: checkpoint ? COLORS.neonSuccess : COLORS.textMuted, fontWeight: 700, marginBottom: 10 }}>
         {checkpoint ? checkpoint.mensaje : `Aún no alcanza el primer checkpoint (faltan ${Math.max(0, 2 - dias)} día${2 - dias === 1 ? "" : "s"}).`}
       </div>
+      {onAsignarBono && (
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+          <select style={selector} value={c.bonoProyecto || ""} onChange={(e) => onAsignarBono(c, { bonoProyecto: e.target.value || null })}>
+            <option value="">Proyecto…</option>
+            {proyectosLista.map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>
+          <select style={selector} value={c.bonoVacante || ""} onChange={(e) => onAsignarBono(c, { bonoVacante: e.target.value || null })}>
+            <option value="">Vacante…</option>
+            {vacantesLista.map((v) => <option key={v} value={v}>{v}</option>)}
+          </select>
+          <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: bono ? COLORS.neonAmber : COLORS.textMuted }}>
+            {bono
+              ? `Bono base ${formatoBono(bono.monto)}${bono.proyectoUsado !== c.bonoProyecto ? " (general)" : ""} · Ganado hasta hoy ${formatoBono(ganado)}`
+              : c.bonoProyecto && c.bonoVacante ? "Sin bono en la tabla para esta combinación." : "Elige proyecto y vacante para ver el bono."}
+          </div>
+        </div>
+      )}
       {pausada ? (
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted }}>
@@ -2554,7 +2658,7 @@ function TarjetaComision({ c, onPausar, onReanudar }) {
   );
 }
 
-function ComisionesView({ user, candidatos, usuarios, onUpdate }) {
+function ComisionesView({ user, candidatos, usuarios, onUpdate, bonos }) {
   const esLider = user.rol === "lider";
   // Solo entran a Comisiones los que ya están trabajando de verdad: pasaron todo el proceso
   // (enviadoAAgente) y el agente ya les puso fecha de inicio.
@@ -2567,6 +2671,10 @@ function ComisionesView({ user, candidatos, usuarios, onUpdate }) {
   };
   const reanudar = (c) => {
     onUpdate(candidatos.map((x) => (x.id === c.id ? { ...x, comisionPausada: false, comisionFechaPausa: null } : x)));
+  };
+  // Proyecto y vacante del contratado (campos nuevos; los candidatos viejos simplemente no los tienen).
+  const asignarBono = (c, cambios) => {
+    onUpdate(candidatos.map((x) => (x.id === c.id ? { ...x, ...cambios } : x)));
   };
 
   if (propios.length === 0) {
@@ -2582,7 +2690,7 @@ function ComisionesView({ user, candidatos, usuarios, onUpdate }) {
     return (
       <div>
         <SectionTitle>Comisiones</SectionTitle>
-        {propios.map((c) => <TarjetaComision key={c.id} c={c} onPausar={pausar} onReanudar={reanudar} />)}
+        {propios.map((c) => <TarjetaComision key={c.id} c={c} onPausar={pausar} onReanudar={reanudar} bonos={bonos} onAsignarBono={asignarBono} />)}
       </div>
     );
   }
@@ -2604,10 +2712,110 @@ function ComisionesView({ user, candidatos, usuarios, onUpdate }) {
             <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.neonBlue, letterSpacing: 1, marginBottom: 10, textTransform: "uppercase" }}>
               {nombreUsuarioPorId(agenteId, usuarios)} ({deEsteAgente.length})
             </div>
-            {deEsteAgente.map((c) => <TarjetaComision key={c.id} c={c} onPausar={pausar} onReanudar={reanudar} />)}
+            {deEsteAgente.map((c) => <TarjetaComision key={c.id} c={c} onPausar={pausar} onReanudar={reanudar} bonos={bonos} onAsignarBono={asignarBono} />)}
           </div>
         );
       })}
+    </div>
+  );
+}
+
+// Pantalla "Bonos": tabla de bonos por proyecto y vacante. Todos la ven; solo el líder la edita.
+function BonosView({ user, bonos, onGuardarBono }) {
+  const esLider = user.rol === "lider";
+  const [filtro, setFiltro] = useState("");
+  const [editando, setEditando] = useState(null); // clave en edición
+  const [valor, setValor] = useState("");
+  const [error, setError] = useState("");
+  const [nueva, setNueva] = useState({ proyecto: "", vacante: VACANTES_OFICIALES[0], monto: "" });
+  const tabla = tabuladorEfectivo(bonos);
+  const texto = filtro.trim().toLowerCase();
+  const visibles = tabla.filter((f) => !texto || f.proyecto.toLowerCase().includes(texto) || f.vacante.toLowerCase().includes(texto));
+  const proyectos = Array.from(new Set(visibles.map((f) => f.proyecto)));
+  const campo = { background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "7px 10px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 12, outline: "none" };
+  const botonChico = (color) => ({ background: "none", border: `1px solid ${color}88`, borderRadius: 4, color, fontFamily: FONT_MONO, fontSize: 11, padding: "3px 8px", cursor: "pointer" });
+
+  const guardar = (f) => {
+    const monto = leerMontoBono(valor);
+    if (monto === null) { setError("Escribe un monto válido en dólares (solo números, por ejemplo 400)."); return; }
+    onGuardarBono(f.proyecto, f.vacante, monto);
+    setEditando(null); setValor(""); setError("");
+  };
+  const restaurar = (f) => {
+    if (!window.confirm(`¿Volver ${f.proyecto} · ${f.vacante} al valor de la hoja (${formatoBono(f.montoHoja)})?`)) return;
+    onGuardarBono(f.proyecto, f.vacante, null);
+  };
+  const agregar = () => {
+    const proyecto = nueva.proyecto.trim();
+    const monto = leerMontoBono(nueva.monto);
+    if (!proyecto) { setError("Escribe el nombre del proyecto."); return; }
+    if (monto === null) { setError("Escribe un monto válido en dólares (solo números, por ejemplo 400)."); return; }
+    if (tabla.some((f) => f.proyecto === proyecto && f.vacante === nueva.vacante)) { setError("Esa combinación ya existe: edítala en la tabla."); return; }
+    onGuardarBono(proyecto, nueva.vacante, monto);
+    setNueva({ proyecto: "", vacante: nueva.vacante, monto: "" }); setError("");
+  };
+
+  return (
+    <div>
+      <SectionTitle>Bonos</SectionTitle>
+      <Card style={{ marginBottom: 16 }}>
+        <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.textMuted, marginBottom: 10 }}>
+          Bono base por contratación, según el proyecto y la vacante. Los valores vienen de la hoja "Tabulador de bonos".
+          {esLider ? " Como líder puedes cambiar cualquier monto; el cambio lo ve todo el equipo al instante." : " Solo el líder puede cambiar los montos."}
+          {" "}Si un proyecto no tiene esa vacante, se usa el valor de "{PROYECTO_GENERAL}".
+        </div>
+        <input style={{ ...campo, width: "100%", maxWidth: 320 }} placeholder="Buscar proyecto o vacante" value={filtro} onChange={(e) => setFiltro(e.target.value)} />
+        {error && <div style={{ color: COLORS.neonRed, fontFamily: FONT_MONO, fontSize: 12, marginTop: 8 }}>{error}</div>}
+      </Card>
+
+      {esLider && (
+        <Card style={{ marginBottom: 16 }}>
+          <div style={{ color: COLORS.white, fontWeight: 700, marginBottom: 10, fontFamily: FONT_BODY }}>Agregar proyecto o vacante</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            <input style={campo} list="bonos-proyectos" placeholder="Proyecto" value={nueva.proyecto} onChange={(e) => setNueva({ ...nueva, proyecto: e.target.value })} />
+            <datalist id="bonos-proyectos">{PROYECTOS_OFICIALES.map((p) => <option key={p} value={p} />)}</datalist>
+            <select style={campo} value={nueva.vacante} onChange={(e) => setNueva({ ...nueva, vacante: e.target.value })}>
+              {VACANTES_OFICIALES.map((v) => <option key={v} value={v}>{v}</option>)}
+            </select>
+            <input style={{ ...campo, width: 110 }} placeholder="Monto ($)" inputMode="numeric" value={nueva.monto} onChange={(e) => setNueva({ ...nueva, monto: e.target.value })} />
+            <NeonButton small active onClick={agregar}>Agregar</NeonButton>
+          </div>
+        </Card>
+      )}
+
+      {proyectos.length === 0 && <Card><div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted, textAlign: "center" }}>No hay resultados.</div></Card>}
+      {proyectos.map((proyecto) => (
+        <Card key={proyecto} style={{ marginBottom: 12 }}>
+          <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.neonBlue, letterSpacing: 1, marginBottom: 8, textTransform: "uppercase" }}>{proyecto}</div>
+          {visibles.filter((f) => f.proyecto === proyecto).map((f) => {
+            const clave = claveBono(f.proyecto, f.vacante);
+            return (
+              <div key={clave} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "6px 0", borderTop: `1px solid ${COLORS.border}` }}>
+                <div style={{ flex: "1 1 180px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 13 }}>{f.vacante}</div>
+                {editando === clave ? (
+                  <>
+                    <input autoFocus style={{ ...campo, width: 100 }} inputMode="numeric" value={valor} onChange={(e) => setValor(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") guardar(f); if (e.key === "Escape") { setEditando(null); setError(""); } }} />
+                    <button style={botonChico(COLORS.neonSuccess)} onClick={() => guardar(f)}>Guardar</button>
+                    <button style={botonChico(COLORS.textMuted)} onClick={() => { setEditando(null); setError(""); }}>Cancelar</button>
+                  </>
+                ) : (
+                  <>
+                    <div style={{ fontFamily: FONT_MONO, fontSize: 14, color: COLORS.neonAmber, fontWeight: 700, minWidth: 70, textAlign: "right" }}>{formatoBono(f.monto)}</div>
+                    {f.editado && (
+                      <div title={f.editado.ts ? new Date(f.editado.ts).toLocaleString("es-CO") : ""} style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted }}>
+                        {f.montoHoja === null ? "agregado" : `hoja: ${formatoBono(f.montoHoja)}`}{f.editado.por ? ` · ${f.editado.por}` : ""}
+                      </div>
+                    )}
+                    {esLider && <button style={botonChico(COLORS.neonBlue)} onClick={() => { setEditando(clave); setValor(String(f.monto)); setError(""); }}>Editar</button>}
+                    {esLider && f.editado && <button style={botonChico(COLORS.textMuted)} onClick={() => restaurar(f)}>{f.montoHoja === null ? "Quitar" : "Restaurar"}</button>}
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </Card>
+      ))}
     </div>
   );
 }
@@ -8244,6 +8452,8 @@ export default function LaCupula() {
   const [chatConfig, setChatConfig] = useState(null);
   const [puntero, setPuntero] = useState(0);
   const [asistencia, setAsistencia] = useState(null);
+  // Cambios del líder a la tabla de bonos (solo lo editado; lo demás sale de TABULADOR_BONOS_BASE).
+  const [bonos, setBonos] = useState({});
   const [ultimaImportacion, setUltimaImportacion] = useState(null);
   const [session, setSession] = useState(null);
   const [active, setActive] = useState("dashboard");
@@ -8255,6 +8465,7 @@ export default function LaCupula() {
   const mensajesRef = useRef(null);
   const archivoRef = useRef(null);
   const asistenciaRef = useRef(null);
+  const bonosRef = useRef({});
 
   useEffect(() => {
     (async () => {
@@ -8359,6 +8570,8 @@ export default function LaCupula() {
       }),
       escucharLista("chat_archivo", (l) => { archivoRef.current = l; setMensajesArchivo(l); }),
       escucharObjeto("asistencia", (o) => { asistenciaRef.current = o; setAsistencia(o); }),
+      // Solo lectura: no escribe nada hasta que el líder cambie un bono.
+      escucharObjeto("bonos", (o) => { bonosRef.current = o; setBonos(o); }),
     ];
     return () => off.forEach((f) => f && f());
   }, [session?.id]);
@@ -8424,6 +8637,16 @@ export default function LaCupula() {
   const updateAsistencia = useCallback((next) => {
     escribirObjeto("asistencia", asistenciaRef.current, next); asistenciaRef.current = next; setAsistencia(next);
   }, []);
+  // Solo el líder: guarda (o, con monto null, quita) el cambio de UNA combinación proyecto + vacante.
+  const guardarBono = useCallback((proyecto, vacante, monto) => {
+    if (!session || session.rol !== "lider") return;
+    const clave = claveBono(proyecto, vacante);
+    const prev = bonosRef.current || {};
+    const next = { ...prev };
+    if (monto === null) delete next[clave];
+    else next[clave] = { proyecto, vacante, monto, por: session.nombre || session.id, ts: Date.now() };
+    escribirObjeto("bonos", prev, next); bonosRef.current = next; setBonos(next);
+  }, [session]);
 
   // IMPORTANTE: estos hooks deben llamarse SIEMPRE, en todos los renders,
   // por eso van antes de cualquier "return" condicional (loading, !session, etc.)
@@ -8504,7 +8727,8 @@ export default function LaCupula() {
         )}
         {active === "asistencia" && session.rol === "lider" && <AsistenciaView usuarios={usuariosActivos} asistencia={asistencia} onUpdateAsistencia={updateAsistencia} onUpdateUsuarios={updateUsersActivos} />}
         {active === "candidatos" && <CandidatosView user={session} candidatos={candidatos} onUpdate={updateCandidatos} usuarios={usuariosActivos} onUpdateUsuarios={updateUsersActivos} />}
-        {active === "comisiones" && <ComisionesView user={session} candidatos={candidatos} usuarios={usuariosActivos} onUpdate={updateCandidatos} />}
+        {active === "comisiones" && <ComisionesView user={session} candidatos={candidatos} usuarios={usuariosActivos} onUpdate={updateCandidatos} bonos={bonos} />}
+        {active === "bonos" && <BonosView user={session} bonos={bonos} onGuardarBono={guardarBono} />}
         {active === "tareas" && <TareasView user={session} tareas={tareas} onUpdate={updateTareas} usuarios={usuariosActivos} onUpdateUsuarios={updateUsersActivos} />}
         {active === "ranking" && <RankingView usuarios={usuariosActivos} esLider={session.rol === "lider"} onAjustarPuntos={ajustarPuntos} />}
         {active === "chat" && <ChatView user={session} mensajes={mensajes} mensajesArchivo={mensajesArchivo} chatConfig={chatConfig} onEnviar={enviarMensaje} onCambiarModo={cambiarModoChat} onGuardarArchivo={guardarEnArchivo} onEliminarArchivo={eliminarDelArchivo} />}
