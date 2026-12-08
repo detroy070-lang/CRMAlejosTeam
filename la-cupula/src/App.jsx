@@ -1285,6 +1285,7 @@ function DashboardLider({ candidatos, tareas, usuarios }) {
           ))}
         </Card>
       </div>
+      <PanelMetaMensual candidatos={candidatos} agentes={agentes} esLider />
       <Card>
         <CornerFrame color={COLORS.steel} size={16} thickness={2} />
         <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 12, letterSpacing: 1 }}>META DE HOY: 3 ENVIADOS A ENTREVISTA POR AGENTE</div>
@@ -1302,6 +1303,87 @@ function DashboardLider({ candidatos, tareas, usuarios }) {
         </div>
       </Card>
     </div>
+  );
+}
+
+// Meta mensual + embudo por agente. El agente ve el suyo; el líder ve la tabla de todos.
+function PanelMetaMensual({ candidatos, agentes, esLider }) {
+  const [mes, setMes] = useState(mesActual());
+  const filas = agentes.map((a) => ({ a, m: metricasAgenteMes(candidatos, a.id, mes, diasTrabajadosComision) }));
+  const pasos = [["enviados", "Enviados a entrevista"], ["entrevista", "Entrevista aprobada"], ["documentos", "Documentos aprobados"], ["poligrafo", "Polígrafo aprobado"], ["inicio", "Empezaron a trabajar"], ["efectivas", "Efectivas (+2 días)"]];
+  const flecha = { background: "none", border: `1px solid ${COLORS.steel}`, borderRadius: 4, color: COLORS.white, fontFamily: FONT_MONO, fontSize: 12, padding: "2px 10px", cursor: "pointer" };
+  const selector = (
+    <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
+      <button style={flecha} onClick={() => setMes(moverMes(mes, -1))}>‹</button>
+      <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.white, letterSpacing: 1, textTransform: "uppercase" }}>{nombreMes(mes)}</span>
+      <button style={flecha} onClick={() => setMes(moverMes(mes, 1))}>›</button>
+    </div>
+  );
+  if (!esLider) {
+    const m = filas[0] ? filas[0].m : metricasAgenteMes([], null, mes, diasTrabajadosComision);
+    const ok = m.efectivas >= m.meta;
+    return (
+      <Card style={{ marginBottom: 14 }}>
+        <CornerFrame color={ok ? COLORS.neonSuccess : COLORS.steel} size={14} thickness={2} />
+        <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 10, letterSpacing: 1 }}>META DEL MES: {m.meta} CONTRATACIONES EFECTIVAS (+2 DÍAS)</div>
+        {selector}
+        <div style={{ display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap", marginBottom: 14 }}>
+          <ProgressRing value={m.efectivas} max={m.meta} size={72} color={ok ? COLORS.neonSuccess : COLORS.neonAmber}>
+            <span style={{ fontSize: 13, fontWeight: 700, color: COLORS.white, fontFamily: FONT_MONO }}>{m.efectivas}/{m.meta}</span>
+          </ProgressRing>
+          <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.white }}>
+            <div style={{ fontWeight: 700 }}>{ok ? "¡Meta cumplida!" : `Faltan ${m.faltan} contratación${m.faltan === 1 ? "" : "es"}`}</div>
+            <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted }}>Avance {m.pctMeta}% · Efectividad {m.pctEfectividad}%{m.alertas ? ` · ⚠ ${m.alertas} alerta${m.alertas === 1 ? "" : "s"} de exclusividad` : ""}</div>
+          </div>
+        </div>
+        {pasos.map(([clave, label]) => (
+          <div key={clave} style={{ marginBottom: 10 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 4, fontFamily: FONT_BODY, fontWeight: 600 }}>
+              <span style={{ color: COLORS.white }}>{label}</span><span style={{ color: COLORS.neonRed, fontFamily: FONT_MONO }}>{m[clave]}</span>
+            </div>
+            <div style={{ height: 6, background: COLORS.bgBase, borderRadius: 2, overflow: "hidden", border: `1px solid ${COLORS.border}` }}>
+              <div style={{ width: `${m.enviados ? (m[clave] / m.enviados) * 100 : 0}%`, height: "100%", background: clave === "efectivas" ? COLORS.neonSuccess : COLORS.neonRed }} />
+            </div>
+          </div>
+        ))}
+      </Card>
+    );
+  }
+  const celda = { fontFamily: FONT_MONO, fontSize: 12, color: COLORS.white, padding: "6px 8px", textAlign: "center", borderTop: `1px solid ${COLORS.border}` };
+  const total = pasos.reduce((t, [k]) => ({ ...t, [k]: filas.reduce((s, f) => s + f.m[k], 0) }), {});
+  const alertasTotal = filas.reduce((s, f) => s + f.m.alertas, 0);
+  return (
+    <Card style={{ marginBottom: 14, overflowX: "auto" }}>
+      <CornerFrame color={COLORS.steel} size={16} thickness={2} />
+      <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 10, letterSpacing: 1 }}>META DEL MES POR AGENTE: {META_MENSUAL_CONTRATACIONES} CONTRATACIONES EFECTIVAS (+2 DÍAS)</div>
+      {selector}
+      <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 640 }}>
+        <thead>
+          <tr>
+            <th style={{ ...celda, textAlign: "left", color: COLORS.textMuted, borderTop: "none" }}>Agente</th>
+            {pasos.map(([k, label]) => <th key={k} style={{ ...celda, color: COLORS.textMuted, borderTop: "none", fontSize: 10 }}>{label}</th>)}
+            <th style={{ ...celda, color: COLORS.textMuted, borderTop: "none", fontSize: 10 }}>Meta</th>
+            <th style={{ ...celda, color: COLORS.textMuted, borderTop: "none", fontSize: 10 }}>⚠ Exclusividad</th>
+          </tr>
+        </thead>
+        <tbody>
+          {filas.map(({ a, m }) => (
+            <tr key={a.id}>
+              <td style={{ ...celda, textAlign: "left", fontFamily: FONT_BODY, fontWeight: 700, textTransform: "uppercase" }}>{a.nombre}</td>
+              {pasos.map(([k]) => <td key={k} style={{ ...celda, color: k === "efectivas" ? COLORS.neonSuccess : COLORS.white }}>{m[k]}</td>)}
+              <td style={celda}><Badge color={m.efectivas >= m.meta ? COLORS.neonSuccess : COLORS.neonAmber}>{m.efectivas}/{m.meta} · {m.pctMeta}%</Badge></td>
+              <td style={{ ...celda, color: m.alertas ? COLORS.neonRed : COLORS.textMuted }}>{m.alertas}</td>
+            </tr>
+          ))}
+          <tr>
+            <td style={{ ...celda, textAlign: "left", color: COLORS.textMuted }}>Total</td>
+            {pasos.map(([k]) => <td key={k} style={{ ...celda, color: COLORS.textMuted }}>{total[k]}</td>)}
+            <td style={{ ...celda, color: COLORS.textMuted }}>{total.efectivas}/{META_MENSUAL_CONTRATACIONES * filas.length}</td>
+            <td style={{ ...celda, color: COLORS.textMuted }}>{alertasTotal}</td>
+          </tr>
+        </tbody>
+      </table>
+    </Card>
   );
 }
 
@@ -1337,6 +1419,7 @@ function DashboardAgente({ user, tareas, candidatos }) {
           {prog >= CUOTA_DIARIA_ENTREVISTA ? <Badge color={COLORS.neonSuccess}>Cumplida</Badge> : <Badge color={COLORS.neonAmber}>Faltan {CUOTA_DIARIA_ENTREVISTA - prog}</Badge>}
         </div>
       </Card>
+      <PanelMetaMensual candidatos={candidatos} agentes={[user]} esLider={false} />
       <Card>
         <CornerFrame color={COLORS.steel} size={14} thickness={2} />
         <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 12, letterSpacing: 1 }}>MIS TAREAS</div>
@@ -2160,6 +2243,47 @@ function proximaFechaCandidato(c, ahora) {
 function fechaCorta(valor) {
   const t = aTiempo(valor);
   return t === null ? "" : new Date(t).toLocaleDateString("es-CO", { day: "2-digit", month: "2-digit" });
+}
+// ── Meta mensual por agente (como la hoja de Estadísticas) ──
+// Meta individual: 5 contrataciones efectivas (+2 días trabajados) al mes. El mes de cada
+// candidato es el de su envío a entrevista (igual que la columna "Mes" de la hoja).
+const META_MENSUAL_CONTRATACIONES = 5;
+function mesDe(valor) {
+  const t = aTiempo(valor);
+  if (t === null) return null;
+  const d = new Date(t);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+function mesActual(ahora) { return mesDe(ahora || Date.now()); }
+function moverMes(mes, delta) {
+  const [a, m] = mes.split("-").map(Number);
+  const d = new Date(a, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+function nombreMes(mes) {
+  const [a, m] = mes.split("-").map(Number);
+  const meses = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+  return `${meses[m - 1]} ${a}`;
+}
+// diasFn(c) = días trabajados (diasTrabajadosComision). Solo lee; no cambia nada.
+function metricasAgenteMes(candidatos, agenteId, mes, diasFn, ahora) {
+  const delMes = (candidatos || []).filter((c) => c && !c.eliminado && c.agenteId === agenteId && mesDe(c.fechaEnvioEntrevista) === mes);
+  const cuenta = (f) => delMes.filter(f).length;
+  const efectivas = cuenta((c) => contratacionEfectiva(c, c.fechaInicio && c.sePresento !== false ? diasFn(c) : 0));
+  const enviados = delMes.length;
+  return {
+    enviados,
+    entrevista: cuenta((c) => c.entrevistaAprobada),
+    documentos: cuenta((c) => c.documentosAprobados),
+    poligrafo: cuenta((c) => c.poligrafoAprobado),
+    inicio: cuenta((c) => !!c.fechaInicio && c.sePresento !== false),
+    efectivas,
+    meta: META_MENSUAL_CONTRATACIONES,
+    faltan: Math.max(0, META_MENSUAL_CONTRATACIONES - efectivas),
+    pctMeta: Math.round((efectivas / META_MENSUAL_CONTRATACIONES) * 1000) / 10,
+    pctEfectividad: enviados ? Math.round((efectivas / enviados) * 1000) / 10 : 0,
+    alertas: cuenta((c) => { const a = alertaExclusividad(c, ahora); return !!a && a.nivel !== "ok"; }),
+  };
 }
 // ===== Fin seguimiento del proceso (lógica) =====
 
