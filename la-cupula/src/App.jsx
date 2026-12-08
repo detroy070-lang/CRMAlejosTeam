@@ -313,7 +313,7 @@ const RESULTADOS_FINALES = [
   { id: "pendiente", label: "Pendiente", color: COLORS.neonBlue },
   { id: "no_apto", label: "No apto", color: COLORS.neonRed },
   { id: "documentacion", label: "En documentación", color: COLORS.neonBlue },
-  { id: "poligrafia", label: "En poligrafía", color: COLORS.neonRed },
+  { id: "poligrafia", label: "En polígrafo", color: COLORS.neonBlue },
 ];
 
 const CUOTA_DIARIA_ENTREVISTA = 3;
@@ -1103,7 +1103,7 @@ function useIsMobile() {
 
 function Sidebar({ user, active, setActive, onLogout, isMobile, abierto, onCerrar, mensajesNoLeidos = 0 }) {
   const itemsLider = [
-    { id: "dashboard", label: "Dashboard" }, { id: "trafico", label: "Tráfico" },
+    { id: "dashboard", label: "Inicio" }, { id: "trafico", label: "Tráfico" },
     { id: "importar", label: "Importar" },
     { id: "asistencia", label: "Asistencia" },
     { id: "candidatos", label: "Candidatos" }, { id: "comisiones", label: "Comisiones" }, { id: "bonos", label: "Bonos" }, { id: "tareas", label: "Tareas" },
@@ -1112,7 +1112,7 @@ function Sidebar({ user, active, setActive, onLogout, isMobile, abierto, onCerra
     { id: "papelera", label: "Papelera" }, { id: "usuarios", label: "Usuarios" },
   ];
   const itemsAgente = [
-    { id: "dashboard", label: "Dashboard" }, { id: "trafico", label: "Tráfico" },
+    { id: "dashboard", label: "Inicio" }, { id: "trafico", label: "Tráfico" },
     { id: "candidatos", label: "Candidatos" }, { id: "comisiones", label: "Comisiones" }, { id: "bonos", label: "Bonos" },
     { id: "tareas", label: "Mis tareas" }, { id: "ranking", label: "Ranking" },
     { id: "chat", label: "Chat" },
@@ -1164,7 +1164,7 @@ function Sidebar({ user, active, setActive, onLogout, isMobile, abierto, onCerra
         <div style={{ flex: 1 }} />
         <div style={{ borderTop: `1px solid ${COLORS.border}`, paddingTop: 14, marginTop: 14 }}>
           <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.white, fontWeight: 700, textTransform: "uppercase" }}>{user.nombre}</div>
-          <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.neonBlue, marginBottom: 10 }}>{user.rol === "lider" ? "LÍDER" : "AGENTE"} · NVL {user.nivel}</div>
+          <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.neonBlue, marginBottom: 10 }}>{user.rol === "lider" ? "LÍDER" : "AGENTE"} · NIVEL {user.nivel}</div>
           <button onClick={onLogout} style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, background: "none", border: "none", cursor: "pointer", padding: 0, textDecoration: "underline", letterSpacing: 1 }}>CERRAR SESIÓN</button>
         </div>
       </div>
@@ -1241,23 +1241,23 @@ function DashboardLider({ candidatos, tareas, usuarios }) {
   const top3 = [...usuarios.filter((u) => u.rol === "agente")].sort((a, b) => b.puntos - a.puntos).slice(0, 3);
   const agentes = usuarios.filter((u) => u.rol === "agente");
   const embudo = [
-    { label: "Contacto inicial", valor: candidatos.length },
-    { label: "Interesado / Requisitos", valor: interesados },
+    { label: "Contactos recibidos", valor: candidatos.length },
+    { label: "Interesados o enviaron requisitos", valor: interesados },
     { label: "Apto para entrevista", valor: aptos },
   ];
   return (
     <div>
       <EpicDome />
-      <SectionTitle>Centro de mando</SectionTitle>
+      <SectionTitle>Resumen del equipo</SectionTitle>
       <div style={{ display: "flex", gap: 14, marginBottom: 20 }}>
-        <MetricCard label="CANDIDATOS EN TRÁFICO" value={candidatos.length} color={COLORS.neonRed} />
+        <MetricCard label="CONTACTOS EN TRÁFICO" value={candidatos.length} color={COLORS.neonRed} />
         <MetricCard label="INTERESADOS" value={interesados} color={COLORS.neonSuccess} />
         <MetricCard label="TAREAS PENDIENTES" value={pendientesTareas} color={COLORS.neonBlue} />
       </div>
       <div style={{ display: "flex", gap: 14, marginBottom: 14 }}>
         <Card style={{ flex: 1.4 }}>
           <CornerFrame color={COLORS.steel} size={16} thickness={2} />
-          <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 14, letterSpacing: 1 }}>EMBUDO DE RECLUTAMIENTO</div>
+          <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 14, letterSpacing: 1 }}>AVANCE DE LOS CONTACTOS</div>
           {embudo.map((e, i) => (
             <div key={i} style={{ marginBottom: 14 }}>
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 5, fontFamily: FONT_BODY, fontWeight: 600 }}>
@@ -1271,7 +1271,7 @@ function DashboardLider({ candidatos, tareas, usuarios }) {
         </Card>
         <Card style={{ flex: 1 }}>
           <CornerFrame color={COLORS.steel} size={16} thickness={2} />
-          <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 14, letterSpacing: 1 }}>PODIO — ESTA SEMANA</div>
+          <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 14, letterSpacing: 1 }}>MEJORES AGENTES DE LA SEMANA</div>
           {top3.map((u, i) => (
             <div key={u.id} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
               <ProgressRing value={u.puntos} max={600} size={38} stroke={3} color={i === 0 ? COLORS.neonRed : COLORS.neonBlue}>
@@ -1287,7 +1287,7 @@ function DashboardLider({ candidatos, tareas, usuarios }) {
       </div>
       <Card>
         <CornerFrame color={COLORS.steel} size={16} thickness={2} />
-        <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 12, letterSpacing: 1 }}>CUOTA DIARIA — 3 ENVIADOS A ENTREVISTA</div>
+        <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 12, letterSpacing: 1 }}>META DE HOY: 3 ENVIADOS A ENTREVISTA POR AGENTE</div>
         <div style={{ display: "flex", gap: 12 }}>
           {agentes.map((a) => {
             const prog = progresoDiario(candidatos, a.id);
@@ -1295,7 +1295,7 @@ function DashboardLider({ candidatos, tareas, usuarios }) {
             return (
               <div key={a.id} style={{ flex: 1, textAlign: "center" }}>
                 <div style={{ fontFamily: FONT_BODY, fontSize: 12, color: COLORS.white, fontWeight: 700, textTransform: "uppercase", marginBottom: 4 }}>{a.nombre}</div>
-                <Badge color={ok ? COLORS.neonSuccess : COLORS.neonRed}>{prog}/{CUOTA_DIARIA_ENTREVISTA}</Badge>
+                <Badge color={ok ? COLORS.neonSuccess : COLORS.neonAmber}>{prog} de {CUOTA_DIARIA_ENTREVISTA}</Badge>
               </div>
             );
           })}
@@ -1313,12 +1313,12 @@ function DashboardAgente({ user, tareas, candidatos }) {
     <div>
       <EpicDome height={100} />
       <h2 style={{ color: COLORS.white, fontFamily: FONT_DISPLAY, fontSize: 26, letterSpacing: 1, marginBottom: 4, textTransform: "uppercase" }}>Bienvenido, {user.nombre}</h2>
-      <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 20, letterSpacing: 0.5 }}>{pendientes.length} TAREA(S) PENDIENTE(S) HOY</div>
+      <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 20, letterSpacing: 0.5 }}>{pendientes.length === 1 ? "1 TAREA PENDIENTE HOY" : `${pendientes.length} TAREAS PENDIENTES HOY`}</div>
       <div style={{ display: "flex", gap: 14, marginBottom: 14 }}>
         <Card style={{ flex: 1, display: "flex", alignItems: "center", gap: 16 }}>
           <CornerFrame color={COLORS.steel} size={14} thickness={2} />
           <ProgressRing value={user.puntos} max={600} size={64} color={COLORS.neonRed}>
-            <span style={{ fontSize: 13, fontWeight: 700, color: COLORS.neonRed, fontFamily: FONT_MONO }}>N{user.nivel}</span>
+            <span style={{ fontSize: 11, fontWeight: 700, color: COLORS.neonRed, fontFamily: FONT_MONO }}>Nivel {user.nivel}</span>
           </ProgressRing>
           <div>
             <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, letterSpacing: 1 }}>PUNTOS TOTALES</div>
@@ -1328,13 +1328,13 @@ function DashboardAgente({ user, tareas, candidatos }) {
         <MetricCard label="TAREAS DE HOY" value={misTareas.length} color={COLORS.neonBlue} />
       </div>
       <Card style={{ marginBottom: 14 }}>
-        <CornerFrame color={prog >= CUOTA_DIARIA_ENTREVISTA ? COLORS.neonSuccess : COLORS.neonRed} size={14} thickness={2} />
+        <CornerFrame color={prog >= CUOTA_DIARIA_ENTREVISTA ? COLORS.neonSuccess : COLORS.neonAmber} size={14} thickness={2} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div>
-            <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, letterSpacing: 1, marginBottom: 4 }}>CUOTA DIARIA — ENVIADOS A ENTREVISTA</div>
-            <div style={{ fontFamily: FONT_DISPLAY, fontSize: 22, color: prog >= CUOTA_DIARIA_ENTREVISTA ? COLORS.neonSuccess : COLORS.neonRed }}>{prog} / {CUOTA_DIARIA_ENTREVISTA}</div>
+            <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, letterSpacing: 1, marginBottom: 4 }}>META DE HOY: ENVIADOS A ENTREVISTA</div>
+            <div style={{ fontFamily: FONT_DISPLAY, fontSize: 22, color: prog >= CUOTA_DIARIA_ENTREVISTA ? COLORS.neonSuccess : COLORS.neonAmber }}>{prog} de {CUOTA_DIARIA_ENTREVISTA}</div>
           </div>
-          {prog >= CUOTA_DIARIA_ENTREVISTA ? <Badge color={COLORS.neonSuccess}>Cumplida</Badge> : <Badge color={COLORS.neonRed}>Pendiente</Badge>}
+          {prog >= CUOTA_DIARIA_ENTREVISTA ? <Badge color={COLORS.neonSuccess}>Cumplida</Badge> : <Badge color={COLORS.neonAmber}>Faltan {CUOTA_DIARIA_ENTREVISTA - prog}</Badge>}
         </div>
       </Card>
       <Card>
@@ -1346,8 +1346,8 @@ function DashboardAgente({ user, tareas, candidatos }) {
               <div style={{ fontSize: 14, color: COLORS.white, fontFamily: FONT_BODY, fontWeight: 600 }}>{t.titulo}</div>
               <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted }}>{t.tipo === "cronometro" ? `${t.duracionMinutos} min` : t.fechaLimite}</div>
             </div>
-            <Badge color={t.estado === "completada" ? COLORS.neonSuccess : t.estado === "en_progreso" ? COLORS.neonBlue : COLORS.steel}>
-              {t.estado === "completada" ? "Completada" : t.estado === "en_progreso" ? "En progreso" : "Pendiente"}
+            <Badge color={t.estado === "completada" ? COLORS.neonSuccess : t.estado === "vencida" ? COLORS.neonRed : t.estado === "en_progreso" ? COLORS.neonAmber : COLORS.steel}>
+              {ESTADO_TAREA_TEXTO[t.estado] || "Pendiente"}
             </Badge>
           </div>
         ))}
@@ -1658,13 +1658,13 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
 
       {user.rol === "agente" && (
         <Card style={{ marginBottom: 16 }}>
-          <CornerFrame color={prog >= CUOTA_DIARIA_ENTREVISTA ? COLORS.neonSuccess : COLORS.neonRed} size={14} thickness={2} />
+          <CornerFrame color={prog >= CUOTA_DIARIA_ENTREVISTA ? COLORS.neonSuccess : COLORS.neonAmber} size={14} thickness={2} />
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
             <div>
               <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, letterSpacing: 1 }}>CUOTA DE HOY — ENVIADOS A ENTREVISTA</div>
               <div style={{ fontFamily: FONT_DISPLAY, fontSize: 24, color: prog >= CUOTA_DIARIA_ENTREVISTA ? COLORS.neonSuccess : COLORS.neonRed }}>{prog} / {CUOTA_DIARIA_ENTREVISTA}</div>
             </div>
-            {prog >= CUOTA_DIARIA_ENTREVISTA ? <Badge color={COLORS.neonSuccess}>Cumplida</Badge> : <Badge color={COLORS.neonRed}>Faltan {CUOTA_DIARIA_ENTREVISTA - prog}</Badge>}
+            {prog >= CUOTA_DIARIA_ENTREVISTA ? <Badge color={COLORS.neonSuccess}>Cumplida</Badge> : <Badge color={COLORS.neonAmber}>Faltan {CUOTA_DIARIA_ENTREVISTA - prog}</Badge>}
           </div>
           <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 8, letterSpacing: 1 }}>AGREGAR CANDIDATO NUEVO</div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -1967,7 +1967,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <NeonButton active onClick={analizar} disabled={!texto.trim()}>Analizar mensajes</NeonButton>
           <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted }}>
-            Siguiente en el orden de asignación: <span style={{ color: COLORS.neonRed }}>{nombreDe(calcularSiguientesAsignaciones(1, puntero, asistenciaHoy, ORDEN_ASIGNACION).asignaciones[0])}</span>
+            Próximo contacto para: <span style={{ color: COLORS.neonRed }}>{nombreDe(calcularSiguientesAsignaciones(1, puntero, asistenciaHoy, ORDEN_ASIGNACION).asignaciones[0])}</span>
           </div>
         </div>
       </Card>
@@ -2125,10 +2125,10 @@ function alertaExclusividad(c, ahora) {
   const envio = aTiempo(c.fechaEnvioEntrevista);
   if (envio === null) return null;
   const dias = Math.max(0, Math.floor(((ahora || Date.now()) - envio) / DIA_MS));
-  if (dias >= 7) return { dias, nivel: "vencido", texto: "Día 7+: exclusividad vencida" };
-  if (dias === 6) return { dias, nivel: "urgente", texto: "Día 6: re-postular mañana" };
-  if (dias === 5) return { dias, nivel: "atencion", texto: "Día 5: atención" };
-  return { dias, nivel: "ok", texto: `En tiempo (${dias}d)` };
+  if (dias >= 7) return { dias, nivel: "vencido", texto: "Vencida: pasaron 7 días o más" };
+  if (dias === 6) return { dias, nivel: "urgente", texto: "Atención: día 6, volver a postular mañana" };
+  if (dias === 5) return { dias, nivel: "atencion", texto: "Atención: día 5 de 7" };
+  return { dias, nivel: "ok", texto: `En tiempo: día ${dias} de 7` };
 }
 
 // ¿Ya llegó la fecha de inicio? (para preguntar si fue a trabajar)
@@ -2318,7 +2318,7 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
             <NeonButton key={e.id} small active={filtroEtapa === e.id} onClick={() => setFiltroEtapa(e.id)}>{e.label}</NeonButton>
           ))}
           <NeonButton small active={filtroEtapa === "alerta"} onClick={() => setFiltroEtapa("alerta")}>
-            ⚠ Alerta exclusividad ({base.filter((c) => { const a = alertaExclusividad(c); return a && a.nivel !== "ok"; }).length})
+            ⚠ Exclusividad: atención o vencida ({base.filter((c) => { const a = alertaExclusividad(c); return a && a.nivel !== "ok"; }).length})
           </NeonButton>
           {user.rol === "lider" && (
             <select value={filtroAgente} onChange={(e) => setFiltroAgente(e.target.value)}
@@ -2338,12 +2338,12 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
         const etapa = etapaDe(c);
         const listo = c.poligrafoAprobado;
         const alerta = alertaExclusividad(c);
-        const colorAlerta = alerta && { ok: COLORS.textMuted, atencion: COLORS.neonAmber, urgente: COLORS.neonRed, vencido: COLORS.neonRed }[alerta.nivel];
+        const colorAlerta = alerta && { ok: COLORS.textMuted, atencion: COLORS.neonAmber, urgente: COLORS.neonAmber, vencido: COLORS.neonRed }[alerta.nivel];
         const diasTrab = c.fechaInicio && c.sePresento !== false ? diasTrabajadosComision(c) : 0;
         const efectiva = contratacionEfectiva(c, diasTrab);
         const hitos = [
-          ["Enviado", c.fechaEnvioEntrevista], ["Entrevista ✓", c.fechaEntrevistaAprobada], ["Documentos ✓", c.fechaDocumentosAprobados],
-          ["Cita polígrafo", c.fechaPoligrafo], ["Polígrafo ✓", c.fechaPoligrafoAprobado], ["Inicio", c.fechaInicio],
+          ["Enviado a entrevista", c.fechaEnvioEntrevista], ["Entrevista aprobada", c.fechaEntrevistaAprobada], ["Documentos aprobados", c.fechaDocumentosAprobados],
+          ["Cita de polígrafo", c.fechaPoligrafo], ["Polígrafo aprobado", c.fechaPoligrafoAprobado], ["Empieza a trabajar", c.fechaInicio],
         ].filter(([, f]) => fechaCorta(f));
         return (
           <Card key={c.id} style={{
@@ -2414,7 +2414,7 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
                         onChange={(e) => setFechaInicio(c, e.target.value)}
                         style={{ background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "8px 10px", color: COLORS.white, fontFamily: FONT_MONO, fontSize: 13, outline: "none" }}
                       />
-                      {c.fechaInicio && <Badge color={COLORS.neonSuccess}>Programado</Badge>}
+                      {c.fechaInicio && <Badge color={COLORS.neonSuccess}>Fecha de inicio guardada</Badge>}
                     </div>
                   </div>
                 ) : (
@@ -2433,7 +2433,7 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
                 <NeonButton small active={c.sePresento === true} onClick={() => marcarSePresento(c, c.sePresento === true ? null : true)}>Sí</NeonButton>
                 <NeonButton small active={c.sePresento === false} onClick={() => marcarSePresento(c, c.sePresento === false ? null : false)}>No</NeonButton>
                 {c.sePresento !== false && <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted }}>Días trabajados: <span style={{ color: COLORS.white }}>{diasTrab}</span></span>}
-                {efectiva && <Badge color={COLORS.neonSuccess}>Contratación efectiva (+2 días)</Badge>}
+                {efectiva && <Badge color={COLORS.neonSuccess}>Contratado: ya trabajó 2 días o más</Badge>}
                 {c.sePresento === false && <Badge color={COLORS.neonRed}>No asistió</Badge>}
               </div>
             )}
@@ -2519,9 +2519,9 @@ function NuevaTareaForm({ usuarios, onCrear }) {
   return (
     <Card style={{ marginBottom: 20 }}>
       <CornerFrame color={COLORS.neonRed} size={16} thickness={2} />
-      <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonRed, marginBottom: 14, letterSpacing: 1 }}>ASIGNAR NUEVA — SOLO LÍDER</div>
+      <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonRed, marginBottom: 14, letterSpacing: 1 }}>ASIGNAR UNA TAREA NUEVA (SOLO EL LÍDER)</div>
       <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-        {[["tarea", "Tarea"], ["mision", "Misión"], ["cronometro", "Tiempo reloj"]].map(([id, label]) => (
+        {[["tarea", "Tarea"], ["mision", "Misión con puntos"], ["cronometro", "Con cronómetro"]].map(([id, label]) => (
           <NeonButton key={id} small active={tipo === id} onClick={() => setTipo(id)}>{label}</NeonButton>
         ))}
       </div>
@@ -2647,9 +2647,9 @@ function formatoBono(n) { return typeof n === "number" ? `$${n.toLocaleString("e
 // Checkpoints fijos: día 2 = cumple el target, día 10 = mitad del bono, día 20 = bono completo.
 const COMISION_DIAS_META = 20;
 const COMISION_CHECKPOINTS = [
-  { dias: 2, mensaje: "🎯 Alcanzaste el primer checkpoint: cumpliste tu target." },
-  { dias: 10, mensaje: "💰 Perfecto, tienes la mitad de tu bono asegurado." },
-  { dias: 20, mensaje: "🏆 Tienes el bono completo ganado. ¡Felicitaciones!" },
+  { dias: 2, mensaje: "🎯 Primera meta cumplida: ya trabajó 2 días." },
+  { dias: 10, mensaje: "💰 Ya trabajó 10 días: la mitad del bono está asegurada." },
+  { dias: 20, mensaje: "🏆 Ya trabajó 20 días: bono completo ganado. ¡Felicitaciones!" },
 ];
 
 // Días trabajados: desde fechaInicio hasta ahora, o hasta el momento en que se marcó que ya
@@ -2708,10 +2708,10 @@ function TarjetaComision({ c, onPausar, onReanudar, bonos, onAsignarBono }) {
       </div>
       <BarraProgresoComision dias={dias} />
       <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, display: "flex", justifyContent: "space-between", marginBottom: 10 }}>
-        <span>Día 2 · Target</span><span>Día 10 · Mitad bono</span><span>Día 20 · Bono completo</span>
+        <span>Día 2 · Primera meta</span><span>Día 10 · Mitad del bono</span><span>Día 20 · Bono completo</span>
       </div>
       <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: checkpoint ? COLORS.neonSuccess : COLORS.textMuted, fontWeight: 700, marginBottom: 10 }}>
-        {checkpoint ? checkpoint.mensaje : `Aún no alcanza el primer checkpoint (faltan ${Math.max(0, 2 - dias)} día${2 - dias === 1 ? "" : "s"}).`}
+        {checkpoint ? checkpoint.mensaje : `Aún no llega a la primera meta (faltan ${Math.max(0, 2 - dias)} día${2 - dias === 1 ? "" : "s"}).`}
       </div>
       {onAsignarBono && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
@@ -2733,7 +2733,7 @@ function TarjetaComision({ c, onPausar, onReanudar, bonos, onAsignarBono }) {
       {pausada ? (
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted }}>
-            Terminó su proceso en el día {dias} — quedó {checkpoint ? "con: " + checkpoint.mensaje.replace(/^[^\s]+\s/, "") : "sin alcanzar ningún checkpoint."}
+            Terminó su proceso en el día {dias} — quedó {checkpoint ? "con: " + checkpoint.mensaje.replace(/^[^\s]+\s/, "") : "sin llegar a la primera meta."}
           </div>
           <button onClick={() => onReanudar(c)} style={{ background: "none", border: `1px solid ${COLORS.steel}`, borderRadius: 4, color: COLORS.neonBlue, fontFamily: FONT_MONO, fontSize: 11, padding: "4px 10px", cursor: "pointer" }}>↩ Reanudar (fue un error)</button>
         </div>
@@ -2848,7 +2848,7 @@ function BonosView({ user, bonos, onGuardarBono }) {
       <SectionTitle>Bonos</SectionTitle>
       <Card style={{ marginBottom: 16 }}>
         <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.textMuted, marginBottom: 10 }}>
-          Bono base por contratación, según el proyecto y la vacante. Los valores vienen de la hoja "Tabulador de bonos".
+          Bono base por contratación, según el proyecto y la vacante. Los valores vienen de la hoja "Tabla de bonos".
           {esLider ? " Como líder puedes cambiar cualquier monto; el cambio lo ve todo el equipo al instante." : " Solo el líder puede cambiar los montos."}
           {" "}Si un proyecto no tiene esa vacante, se usa el valor de "{PROYECTO_GENERAL}".
         </div>
@@ -2939,8 +2939,8 @@ function TareasView({ user, tareas, onUpdate, usuarios, onUpdateUsuarios }) {
 
   const crearTareas = (nuevas) => onUpdate([...nuevas, ...tareas]);
 
-  const tipoLabel = { tarea: "Tarea", mision: "Misión", cronometro: "Tiempo reloj" };
-  const tipoColor = { tarea: COLORS.neonBlue, mision: COLORS.neonSuccess, cronometro: COLORS.neonRed };
+  const tipoLabel = { tarea: "Tarea", mision: "Misión con puntos", cronometro: "Con cronómetro" };
+  const tipoColor = { tarea: COLORS.neonBlue, mision: COLORS.neonBlue, cronometro: COLORS.neonBlue };
 
   return (
     <div>
@@ -2964,11 +2964,11 @@ function TareasView({ user, tareas, onUpdate, usuarios, onUpdateUsuarios }) {
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               {t.tipo === "cronometro" ? (
                 user.rol === "agente" ? <Cronometro tarea={t} onIniciar={iniciarCronometro} onCompletar={completarCronometro} /> :
-                <Badge color={t.estado === "completada" ? COLORS.neonSuccess : t.estado === "vencida" ? COLORS.neonRed : COLORS.steel}>{t.estado}</Badge>
+                <Badge color={t.estado === "completada" ? COLORS.neonSuccess : t.estado === "vencida" ? COLORS.neonRed : t.estado === "en_progreso" ? COLORS.neonAmber : COLORS.steel}>{ESTADO_TAREA_TEXTO[t.estado] || "Pendiente"}</Badge>
               ) : (
                 <>
-                  <Badge color={t.estado === "completada" ? COLORS.neonSuccess : t.estado === "en_progreso" ? COLORS.neonBlue : COLORS.steel}>
-                    {t.estado === "completada" ? "Completada" : t.estado === "en_progreso" ? "En progreso" : "Pendiente"}
+                  <Badge color={t.estado === "completada" ? COLORS.neonSuccess : t.estado === "vencida" ? COLORS.neonRed : t.estado === "en_progreso" ? COLORS.neonAmber : COLORS.steel}>
+                    {ESTADO_TAREA_TEXTO[t.estado] || "Pendiente"}
                   </Badge>
                   {t.estado !== "completada" && user.rol === "agente" && (
                     <NeonButton small onClick={() => avanzar(t.id)}>{t.estado === "pendiente" ? "Iniciar" : "Completar"}</NeonButton>
@@ -2983,6 +2983,9 @@ function TareasView({ user, tareas, onUpdate, usuarios, onUpdateUsuarios }) {
   );
 }
 
+// Textos claros para el estado de una tarea (el código interno no se muestra).
+const ESTADO_TAREA_TEXTO = { pendiente: "Pendiente", en_progreso: "En progreso", completada: "Completada", vencida: "Vencida" };
+
 function RankingView({ usuarios, esLider, onAjustarPuntos }) {
   const ordenados = [...usuarios.filter((u) => u.rol === "agente")].sort((a, b) => b.puntos - a.puntos);
   return (
@@ -2995,8 +2998,9 @@ function RankingView({ usuarios, esLider, onAjustarPuntos }) {
           return (
             <div key={u.id} style={{ textAlign: "center" }}>
               <ProgressRing value={u.puntos} max={600} size={56} color={isFirst ? COLORS.neonRed : COLORS.neonBlue}>
-                <span style={{ fontSize: 13, fontWeight: 700, color: COLORS.white, fontFamily: FONT_BODY }}>{u.nivel}</span>
+                <span style={{ fontSize: 13, fontWeight: 700, color: COLORS.white, fontFamily: FONT_BODY }}>N{u.nivel}</span>
               </ProgressRing>
+              <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, marginTop: 4 }}>Nivel {u.nivel}</div>
               <div style={{ fontSize: 14, color: COLORS.white, fontWeight: 700, marginTop: 8, fontFamily: FONT_BODY, textTransform: "uppercase" }}>{u.nombre}</div>
               <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 8 }}>{u.puntos} pts</div>
               <div style={{ width: 70, height, background: isFirst ? COLORS.neonRedSoft : COLORS.bgPanel, border: `1px solid ${isFirst ? COLORS.neonRed : COLORS.border}`, borderRadius: "3px 3px 0 0" }} />
