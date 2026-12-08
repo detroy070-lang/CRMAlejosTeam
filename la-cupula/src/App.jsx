@@ -318,11 +318,28 @@ const RESULTADOS_FINALES = [
 
 const CUOTA_DIARIA_ENTREVISTA = 3;
 
+// Orden real del reparto que pidió el líder: primero Vini, luego Emiliana, Dickson y Lucas,
+// y vuelve a empezar. Se compara por nombre (sin tildes ni mayúsculas).
+const ORDEN_REPARTO_PREFERIDO = ["vini", "emiliana", "dickson", "lucas"];
+
+function normalizarNombreReparto(nombre) {
+  return String(nombre || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase().split(/\s+/)[0] || "";
+}
+
 // Orden de asignación: así se reparten los contactos que llegan por Telegram.
-// Antes era una lista fija de ids escrita en el código; ahora sale de los usuarios activos:
-// los agentes en el orden en que se crearon (el líder dirige y no recibe contactos).
+// Sale de los usuarios activos con rol agente (el líder dirige y no recibe contactos):
+// primero los del orden preferido, en ese orden; cualquier agente nuevo va al final,
+// en el orden en que se creó.
 function ordenAsignacion(usuarios) {
-  return (usuarios || []).filter((u) => u.rol === "agente" && !u.desactivado).map((u) => u.id);
+  const agentes = (usuarios || []).filter((u) => u.rol === "agente" && !u.desactivado);
+  const posicion = (u) => {
+    const i = ORDEN_REPARTO_PREFERIDO.indexOf(normalizarNombreReparto(u.nombre));
+    return i >= 0 ? i : ORDEN_REPARTO_PREFERIDO.length;
+  };
+  return agentes
+    .map((u, creado) => ({ u, creado }))
+    .sort((a, b) => posicion(a.u) - posicion(b.u) || a.creado - b.creado)
+    .map(({ u }) => u.id);
 }
 
 // Reparte "cantidad" contactos siguiendo el orden FIJO del equipo completo (nunca cambia),

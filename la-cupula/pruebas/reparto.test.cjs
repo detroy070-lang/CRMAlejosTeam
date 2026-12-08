@@ -3,7 +3,7 @@ const fs = require('fs')
 const path = require('path')
 const assert = require('assert')
 const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'App.jsx'), 'utf8')
-const desde = app.indexOf('function ordenAsignacion(')
+const desde = app.indexOf('const ORDEN_REPARTO_PREFERIDO')
 const hasta = app.indexOf('const IDIOMAS_CONOCIDOS')
 const { ordenAsignacion, calcularSiguientesAsignaciones, punteroParaEmpezarCon } = new Function(app.slice(desde, hasta) + '\nreturn { ordenAsignacion, calcularSiguientesAsignaciones, punteroParaEmpezarCon };')()
 
@@ -15,18 +15,24 @@ const usuarios = [
   { id: 'lucas', nombre: 'Lucas', rol: 'agente' },
 ]
 const orden = ordenAsignacion(usuarios)
-assert.deepStrictEqual(orden, ['emiliana', 'dickson', 'vini', 'lucas'], 'el líder no recibe contactos')
+assert.deepStrictEqual(orden, ['vini', 'emiliana', 'dickson', 'lucas'], 'orden real: Vini, Emiliana, Dickson, Lucas; el líder no recibe contactos')
+
+// 0) Un agente nuevo va al final; los nombres se comparan sin tildes ni mayúsculas.
+assert.deepStrictEqual(
+  ordenAsignacion([{ id: 'nuevo', nombre: 'Pedro', rol: 'agente' }, { id: 'l', nombre: 'LUCAS', rol: 'agente' }, { id: 'e', nombre: 'Emíliana Ruiz', rol: 'agente' }]),
+  ['e', 'l', 'nuevo'])
+console.log('OK 0: orden real →', orden.join(', '))
 
 // 1) Todos presentes: 8 contactos, 2 para cada uno, en turno.
 const todos = { alejo: true, emiliana: true, dickson: true, vini: true, lucas: true }
 let r = calcularSiguientesAsignaciones(8, 0, todos, orden)
-assert.deepStrictEqual(r.asignaciones, ['emiliana', 'dickson', 'vini', 'lucas', 'emiliana', 'dickson', 'vini', 'lucas'])
+assert.deepStrictEqual(r.asignaciones, ['vini', 'emiliana', 'dickson', 'lucas', 'vini', 'emiliana', 'dickson', 'lucas'])
 console.log('OK 1: 8 contactos con 4 presentes →', r.asignaciones.join(', '))
 
 // 2) El turno sigue donde quedó en el siguiente lote.
 let a = calcularSiguientesAsignaciones(3, 0, todos, orden)
 let b = calcularSiguientesAsignaciones(3, a.nuevoPuntero, todos, orden)
-assert.deepStrictEqual([...a.asignaciones, ...b.asignaciones], ['emiliana', 'dickson', 'vini', 'lucas', 'emiliana', 'dickson'])
+assert.deepStrictEqual([...a.asignaciones, ...b.asignaciones], ['vini', 'emiliana', 'dickson', 'lucas', 'vini', 'emiliana'])
 console.log('OK 2: el siguiente lote sigue el turno →', b.asignaciones.join(', '))
 
 // 3) Si alguien falta, se salta sin perder su lugar.
@@ -41,15 +47,15 @@ assert.deepStrictEqual(calcularSiguientesAsignaciones(5, 0, todos, []).asignacio
 console.log('OK 4: sin presentes no asigna a nadie')
 
 // 5) El líder elige a mano quién recibe primero; después sigue el orden normal.
-let p = punteroParaEmpezarCon('vini', orden)
+let p = punteroParaEmpezarCon('dickson', orden)
 r = calcularSiguientesAsignaciones(5, p, todos, orden)
-assert.deepStrictEqual(r.asignaciones, ['vini', 'lucas', 'emiliana', 'dickson', 'vini'])
-console.log('OK 5: empezar con Vini →', r.asignaciones.join(', '))
+assert.deepStrictEqual(r.asignaciones, ['dickson', 'lucas', 'vini', 'emiliana', 'dickson'])
+console.log('OK 5: empezar con Dickson →', r.asignaciones.join(', '))
 
 // 6) Elegido a mano + alguien ausente: el ausente se sigue saltando.
 p = punteroParaEmpezarCon('lucas', orden)
 r = calcularSiguientesAsignaciones(4, p, { ...todos, emiliana: false }, orden)
-assert.deepStrictEqual(r.asignaciones, ['lucas', 'dickson', 'vini', 'lucas'])
+assert.deepStrictEqual(r.asignaciones, ['lucas', 'vini', 'dickson', 'lucas'])
 console.log('OK 6: empezar con Lucas sin Emiliana →', r.asignaciones.join(', '))
 
 // 7) Un id que no está en el orden (p. ej. el líder) no cambia nada.
