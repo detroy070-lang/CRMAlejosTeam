@@ -5,7 +5,7 @@ const assert = require('assert')
 const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'App.jsx'), 'utf8')
 const desde = app.indexOf('// ===== Edad y país (lectura de datos) =====')
 const hasta = app.indexOf('// ===== Fin edad y país =====')
-const E = new Function(app.slice(desde, hasta) + '\nreturn { edadDesdeFecha, edadDesdeTexto, leerFechaNacimiento, detectarPaisPorTelefono, separarLugar, paisEnEspanol };')()
+const E = new Function(app.slice(desde, hasta) + '\nreturn { esTelefonoCreible, buscarTelefono, tieneFormaDeFecha, edadDesdeFecha, edadDesdeTexto, leerFechaNacimiento, detectarPaisPorTelefono, separarLugar, paisEnEspanol };')()
 const HOY = new Date(2026, 11, 9) // 9 de diciembre de 2026
 
 // 1) Formatos de fecha comunes.
@@ -87,4 +87,29 @@ assert.strictEqual(msgs[0].notas, 'Fecha de nacimiento: 12.03.1995 · Ciudad: К
 assert.strictEqual(msgs[1].telefono, '300 000 0002') // la fecha no se confunde con el teléfono
 assert.strictEqual(msgs[1].notas, 'Fecha de nacimiento: 01.02.2000')
 console.log('OK 6: mensaje en ucraniano')
+
+// 7) Teléfono creíble: nunca una fecha.
+for (const t of ['+57 300 123 4567', '+380 (50) 123-45-67', '300 000 0002', '0501234567', '@usuario_prueba', '+1-809-555-2211'])
+  assert.strictEqual(E.esTelefonoCreible(t), true, t)
+for (const t of ['12.03.1995', '12/03/95', '1995-03-12', '12-03-1995', '123456', '1234567890123456', '25 años', '', null, '+57 300+1'])
+  assert.strictEqual(E.esTelefonoCreible(t), false, String(t))
+assert.strictEqual(E.buscarTelefono('Дата: 12.03.1995, тел. +380 50 123 4567'), '+380 50 123 4567')
+assert.strictEqual(E.buscarTelefono('12.03.1995'), '')
+console.log('OK 7: teléfono creíble')
+
+// 8) Mensajes con la fecha cerca del teléfono: cada dato va a su lugar.
+const casos8 = P.parseMensajesTelegram([
+  "Ім'я: Fecha Primero",
+  "12.03.1995",
+  "Вік: 31",
+  "Мобільний: 12.03.1995",
+  "Вотсап: +57 300 000 0007",
+  "",
+  "Ім'я: Solo Fecha",
+  "Дата народження: 01.02.2000",
+].join("\n"))
+assert.strictEqual(casos8.length, 1) // "Solo Fecha" no tiene teléfono: no se inventa uno con la fecha
+assert.strictEqual(casos8[0].telefono, '+57 300 000 0007')
+assert.strictEqual(casos8[0].notas, 'Fecha de nacimiento: 12.03.1995')
+console.log('OK 8: fecha y teléfono separados al importar')
 console.log('TODO OK')

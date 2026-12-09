@@ -493,26 +493,58 @@ function fechaValida(y, m, d) {
   const f = new Date(y, m - 1, d);
   return f.getMonth() === m - 1 ? { y, m, d } : null;
 }
+// ¿El texto tiene forma de fecha (12.03.1995, 12/03/95, 1995-03-12)? Solo mira la forma de los
+// números, no si la fecha existe. Sirve para no tomar nunca una fecha como si fuera un teléfono.
+function tieneFormaDeFecha(texto) {
+  const t = String(texto == null ? "" : texto).trim();
+  return /^\d{1,2}\s*([./-])\s*\d{1,2}\s*\1\s*(\d{2}|\d{4})$/.test(t) || /^\d{4}([./-])\d{1,2}\1\d{1,2}$/.test(t);
+}
 // Lee una fecha de nacimiento en los formatos comunes. Devuelve { y, m, d } o null.
 // 12.03.1995 · 12/03/1995 · 12-03-95 · 1995-03-12 · 12 березня 1995 · 12 de marzo de 1995 · March 12, 1995
+// Es estricta a propósito: si el texto tiene más de 8 dígitos (parece un teléfono), si los números
+// están pegados a otros dígitos, o si el año no es creíble (entre 100 y 14 años atrás), devuelve null.
 function leerFechaNacimiento(texto, hoy = new Date()) {
   const t = String(texto == null ? "" : texto).toLowerCase().replace(/\s+/g, " ").trim();
   if (!t) return null;
-  let m = t.match(/(\d{4})[./-](\d{1,2})[./-](\d{1,2})/);
-  if (m) return fechaValida(+m[1], +m[2], +m[3]);
-  m = t.match(/(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{2,4})(?!\d)/);
+  if (t.replace(/\D/g, "").length > 8 || /\+/.test(t)) return null;
+  const creible = (f) => (f && f.y >= hoy.getFullYear() - 100 && f.y <= hoy.getFullYear() - 14 ? f : null);
+  let m = t.match(/(?<!\d)(\d{4})([./-])(\d{1,2})\2(\d{1,2})(?!\d)/);
+  if (m) return creible(fechaValida(+m[1], +m[3], +m[4]));
+  m = t.match(/(?<!\d)(\d{1,2})\s*([./-])\s*(\d{1,2})\s*\2\s*(\d{4}|\d{2})(?!\d)/);
   if (m) {
-    let a = +m[1], b = +m[2];
-    const y = anioCompleto(+m[3], hoy);
+    let a = +m[1], b = +m[3];
+    const y = anioCompleto(+m[4], hoy);
     // Por defecto día/mes (así escriben en Ucrania y Latinoamérica); si no cabe, mes/día.
     if (b > 12 && a <= 12) [a, b] = [b, a];
-    return fechaValida(y, b, a);
+    return creible(fechaValida(y, b, a));
   }
-  m = t.match(/(\d{1,2})(?:\s*(?:de|of))?\s+([a-zа-яіїєґáéíóú]+)\.?,?(?:\s*(?:de|del))?\s+(\d{2,4})(?!\d)/i);
-  if (m && mesPorNombre(m[2])) return fechaValida(anioCompleto(+m[3], hoy), mesPorNombre(m[2]), +m[1]);
-  m = t.match(/([a-zа-яіїєґáéíóú]+)\.?\s+(\d{1,2}),?\s+(\d{2,4})(?!\d)/i);
-  if (m && mesPorNombre(m[1])) return fechaValida(anioCompleto(+m[3], hoy), mesPorNombre(m[1]), +m[2]);
+  m = t.match(/(?<!\d)(\d{1,2})(?:\s*(?:de|of))?\s+([a-zа-яіїєґáéíóú]+)\.?,?(?:\s*(?:de|del))?\s+(\d{4}|\d{2})(?!\d)/i);
+  if (m && mesPorNombre(m[2])) return creible(fechaValida(anioCompleto(+m[3], hoy), mesPorNombre(m[2]), +m[1]));
+  m = t.match(/([a-zа-яіїєґáéíóú]+)\.?\s+(\d{1,2}),?\s+(\d{4}|\d{2})(?!\d)/i);
+  if (m && mesPorNombre(m[1])) return creible(fechaValida(anioCompleto(+m[3], hoy), mesPorNombre(m[1]), +m[2]));
   return null;
+}
+// ¿Es un teléfono creíble? "@usuario" de Telegram sí. Un número: 7 a 15 dígitos, sin letras,
+// y que no tenga forma de fecha. Si no está claro, se responde que no.
+function esTelefonoCreible(texto) {
+  const t = String(texto == null ? "" : texto).trim();
+  if (!t) return false;
+  if (/^@[\w.]{3,}$/.test(t)) return true;
+  if (/[^\d\s().+-]/.test(t)) return false;
+  if (tieneFormaDeFecha(t)) return false;
+  if (/\+/.test(t.slice(1))) return false;
+  const dig = t.replace(/\D/g, "");
+  return dig.length >= 7 && dig.length <= 15;
+}
+// Busca en una línea el primer número que sea un teléfono creíble (salta las fechas).
+function buscarTelefono(texto) {
+  const re = /\+?\d[\d\s().-]{5,}\d/g;
+  let m;
+  while ((m = re.exec(String(texto == null ? "" : texto)))) {
+    const cand = m[0].trim();
+    if (esTelefonoCreible(cand)) return cand;
+  }
+  return "";
 }
 // Años cumplidos a la fecha "hoy". "" si no se entiende o la edad no tiene sentido.
 function edadDesdeFecha(texto, hoy = new Date()) {
@@ -563,19 +595,20 @@ function parseMensajeIndividual(bloqueOriginal) {
     if (!nombre && (lower.includes("ім") || /^nombre[s]?\s*:/i.test(linea) || /^name\s*:/i.test(linea))) {
       nombre = valor;
     } else if (lower.includes("мобільн") || lower.includes("móvil") || lower.includes("movil") || lower.includes("celular")) {
-      const m = linea.match(/(\+?\d[\d\s().-]{6,}\d)/);
-      if (m) telefonoMovil = m[0].trim();
+      const tel = buscarTelefono(valor || linea);
+      if (tel) telefonoMovil = tel;
     } else if (lower.includes("вотс") || lower.includes("телеграм") || lower.includes("whatsapp") || lower.includes("telegram")) {
-      const m = linea.match(/(\+?\d[\d\s().-]{6,}\d)/);
-      if (m) telefonoOtro = m[0].trim();
+      const tel = buscarTelefono(valor || linea);
+      if (tel) telefonoOtro = tel;
     } else if (!idiomas && (lower.includes("мов") || lower.includes("idioma"))) {
       idiomas = valor;
     } else if (!experienciaEncontrada && (lower.includes("досвід") || lower.includes("experiencia"))) {
       experienciaValor = valor;
       experienciaEncontrada = true;
-    } else if (/народж|рожден|nacimiento|nacim|birth|^вік\b|^возраст|^edad\b|^age\b/.test(lower)) {
-      // "Дата народження: 12.03.1995" (o "Вік: 25"). Se guarda tal cual; la edad se calcula al copiar.
-      if (!nacimiento && valor) nacimiento = valor;
+    } else if (/народж|рожден|nacimiento|nacim|birth|^д\.\s?н\.|^(вік|возраст|edad|age)(?![a-zа-яіїєґ])/.test(lower) || tieneFormaDeFecha(valor || linea)) {
+      // "Дата народження: 12.03.1995" (o "Вік: 25", o una línea que es solo una fecha).
+      // Se guarda tal cual; la edad se calcula al copiar. Esta línea NUNCA se usa como teléfono.
+      if (!nacimiento && (valor || linea)) nacimiento = valor || linea;
       lineasFecha.add(linea);
     } else if (!lugar && /міст|город|ciudad|city|проживан|місце|країн|страна|^pa[ií]s\b|^country\b|локац|ubicaci|resid/.test(lower) && valor) {
       // "Місто: Медельїн" / "Країна: Колумбія" / "Ciudad: Bogotá".
@@ -589,8 +622,7 @@ function parseMensajeIndividual(bloqueOriginal) {
   if (!telefono) {
     // La línea de la fecha de nacimiento se salta: "12.03.1995" también parece un número.
     const sinFecha = lineas.filter((l) => !lineasFecha.has(l)).join("\n");
-    const m = sinFecha.match(/(\+?\d[\d\s().-]{6,}\d)/);
-    telefono = m ? m[0].trim() : "";
+    telefono = buscarTelefono(sinFecha);
   }
   if (!telefono) return null; // sin teléfono, no es un mensaje de candidato válido
 
@@ -2035,7 +2067,11 @@ function ciudadParaSheets(c, d) {
 function filaParaSheets(c, hoy = new Date()) {
   const d = datosDeImportacion(c);
   const informacion = [d.informacion, c.experiencia, estadoParaExportar(c)].filter((x) => x && String(x).trim()).join(" · ");
-  return [c.nombre, edadParaSheets(c, d, hoy), c.idiomas, ciudadParaSheets(c, d), c.telefono, informacion].map(celdaSheets).join("\t");
+  // Si lo guardado como teléfono no parece un teléfono (por ejemplo una fecha), no se pone en la
+  // columna de teléfono: se deja vacía y el dato va a Información para revisarlo a mano.
+  const telOk = esTelefonoCreible(c.telefono);
+  const info = telOk || !String(c.telefono || "").trim() ? informacion : [informacion, `Teléfono por revisar: ${c.telefono}`].filter(Boolean).join(" · ");
+  return [c.nombre, edadParaSheets(c, d, hoy), c.idiomas, ciudadParaSheets(c, d), telOk ? c.telefono : "", info].map(celdaSheets).join("\t");
 }
 function textoParaSheets(candidatos, hoy = new Date()) { return (candidatos || []).map((c) => filaParaSheets(c, hoy)).join("\n"); }
 // ===== Fin copiar para Google Sheets =====
