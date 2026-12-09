@@ -508,9 +508,10 @@ function leerFechaNacimiento(texto, hoy = new Date()) {
   if (!t) return null;
   if (t.replace(/\D/g, "").length > 8 || /\+/.test(t)) return null;
   const creible = (f) => (f && f.y >= hoy.getFullYear() - 100 && f.y <= hoy.getFullYear() - 14 ? f : null);
-  let m = t.match(/(?<!\d)(\d{4})([./-])(\d{1,2})\2(\d{1,2})(?!\d)/);
+  // (?:^|\D) en vez de "lookbehind" para que funcione también en iPhones viejos.
+  let m = t.match(/(?:^|\D)(\d{4})([./-])(\d{1,2})\2(\d{1,2})(?!\d)/);
   if (m) return creible(fechaValida(+m[1], +m[3], +m[4]));
-  m = t.match(/(?<!\d)(\d{1,2})\s*([./-])\s*(\d{1,2})\s*\2\s*(\d{4}|\d{2})(?!\d)/);
+  m = t.match(/(?:^|\D)(\d{1,2})\s*([./-])\s*(\d{1,2})\s*\2\s*(\d{4}|\d{2})(?!\d)/);
   if (m) {
     let a = +m[1], b = +m[3];
     const y = anioCompleto(+m[4], hoy);
@@ -518,7 +519,7 @@ function leerFechaNacimiento(texto, hoy = new Date()) {
     if (b > 12 && a <= 12) [a, b] = [b, a];
     return creible(fechaValida(y, b, a));
   }
-  m = t.match(/(?<!\d)(\d{1,2})(?:\s*(?:de|of))?\s+([a-zа-яіїєґáéíóú]+)\.?,?(?:\s*(?:de|del))?\s+(\d{4}|\d{2})(?!\d)/i);
+  m = t.match(/(?:^|\D)(\d{1,2})(?:\s*(?:de|of))?\s+([a-zа-яіїєґáéíóú]+)\.?,?(?:\s*(?:de|del))?\s+(\d{4}|\d{2})(?!\d)/i);
   if (m && mesPorNombre(m[2])) return creible(fechaValida(anioCompleto(+m[3], hoy), mesPorNombre(m[2]), +m[1]));
   m = t.match(/([a-zа-яіїєґáéíóú]+)\.?\s+(\d{1,2}),?\s+(\d{4}|\d{2})(?!\d)/i);
   if (m && mesPorNombre(m[1])) return creible(fechaValida(anioCompleto(+m[3], hoy), mesPorNombre(m[1]), +m[2]));
@@ -567,7 +568,43 @@ function edadDesdeTexto(texto, hoy = new Date()) {
 }
 // ===== Fin edad y país =====
 
+// ===== Nombres (lectura de datos) =====
+// ¿Esta línea es la del NOMBRE? Solo si EMPIEZA con la etiqueta: "Ім'я:", "Імя:", "ПІБ:",
+// "Прізвище та ім'я:", "Nombre:", "Nombre completo:", "Name:". Antes bastaba con que la línea
+// tuviera las letras "ім" en cualquier parte, y por eso "Німецька: B1", "Сімейний стан: …" o
+// "Імейл: …" se tomaban como nombres, partían los mensajes y se perdían contactos.
+function esLineaNombre(linea) {
+  const t = String(linea == null ? "" : linea).trim().replace(/^[^0-9A-Za-zА-Яа-яІіЇїЄєҐґÁÉÍÓÚÑáéíóúñ]+/, "").toLowerCase();
+  if (!t) return false;
+  return /^(ім.?\s?я|имя|піб|фіо|фио|прізвище|фамилия|nombres?|nombre completo|full name|name)(\s[^:]{0,25})?\s*:/.test(t);
+}
+// Lo que viene después de los dos puntos en la línea del nombre.
+function valorDeLinea(linea) {
+  const t = String(linea == null ? "" : linea);
+  const i = t.indexOf(":");
+  return i === -1 ? "" : t.slice(i + 1).trim();
+}
+// ¿Parece un nombre de persona? Tiene que tener letras de verdad. No vale: "B1", "C2", "A12"
+// (niveles de idioma o celdas de la hoja), números, fechas, teléfonos, correos o enlaces.
+function nombreCreible(texto) {
+  const t = String(texto == null ? "" : texto).replace(/[\u{1F1E6}-\u{1F1FF}\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "").trim();
+  if (!t || t.length > 80) return false;
+  if (/^[A-Za-zА-Яа-я]{1,3}\s?\d{1,4}$/.test(t)) return false; // B1, C2, AB12, A 1
+  if (/@|https?:|www\.|\.com\b/i.test(t)) return false;
+  if (/\d/.test(t) && t.replace(/\D/g, "").length >= 3) return false; // fechas, teléfonos
+  const letras = (t.match(/[A-Za-zА-Яа-яІіЇїЄєҐґ'ʼ’ÁÉÍÓÚÑÜáéíóúñü]/g) || []).length;
+  return letras >= 2 && /[A-Za-zА-Яа-яІіЇїЄєҐґÁÉÍÓÚÑáéíóúñ]{2,}/.test(t);
+}
+// Resumen corto de un mensaje, para mostrar cuál no se pudo leer.
+function resumenMensaje(bloque) {
+  const l = String(bloque || "").split("\n").map((x) => x.trim()).filter(Boolean);
+  const r = l.slice(0, 2).join(" / ");
+  return r.length > 90 ? r.slice(0, 90) + "…" : r;
+}
+// ===== Fin nombres =====
+
 // Extrae nombre, teléfono, idiomas, experiencia, fecha de nacimiento y ciudad de un mensaje individual.
+// Devuelve el contacto, o { omitido: true, motivo, resumen } si no se puede leer con seguridad.
 function parseMensajeIndividual(bloqueOriginal) {
   const bloque = bloqueOriginal.trim();
   if (!bloque) return null;
@@ -584,16 +621,17 @@ function parseMensajeIndividual(bloqueOriginal) {
   let lugar = "";
   const lineasFecha = new Set();
 
+  let nombreDudoso = "";
   // Recorre línea por línea — mucho más confiable que una expresión sobre todo el bloque.
-  // Regla principal (la que pediste): la línea que contenga "ім" (así se ve "Ім'я" en minúscula,
-  // sin importar el tipo de apóstrofe) → todo lo que sigue después de los dos puntos es el nombre.
+  // El nombre sale SOLO de la línea que empieza con la etiqueta del nombre ("Ім'я:", "Nombre:"…).
   lineas.forEach((linea) => {
     const lower = linea.toLowerCase();
     const idxColon = linea.indexOf(":");
     const valor = idxColon !== -1 ? linea.slice(idxColon + 1).trim() : "";
 
-    if (!nombre && (lower.includes("ім") || /^nombre[s]?\s*:/i.test(linea) || /^name\s*:/i.test(linea))) {
-      nombre = valor;
+    if (esLineaNombre(linea)) {
+      if (!nombre && nombreCreible(valor)) nombre = valor;
+      else if (!nombre && !nombreDudoso && valor) nombreDudoso = valor;
     } else if (lower.includes("мобільн") || lower.includes("móvil") || lower.includes("movil") || lower.includes("celular")) {
       const tel = buscarTelefono(valor || linea);
       if (tel) telefonoMovil = tel;
@@ -624,7 +662,7 @@ function parseMensajeIndividual(bloqueOriginal) {
     const sinFecha = lineas.filter((l) => !lineasFecha.has(l)).join("\n");
     telefono = buscarTelefono(sinFecha);
   }
-  if (!telefono) return null; // sin teléfono, no es un mensaje de candidato válido
+  if (!telefono) return { omitido: true, motivo: "no tiene un número de teléfono claro", resumen: resumenMensaje(bloque) };
 
   // País: se detecta automáticamente por el indicativo telefónico, no por texto.
   const pais = detectarPaisPorTelefono(telefono);
@@ -643,36 +681,33 @@ function parseMensajeIndividual(bloqueOriginal) {
     else if (val.trim()) experiencia = "Sí";
   }
 
-  // Si después de todo esto no se encontró nombre, se usa la primera línea como último recurso.
-  if (!nombre.trim() && lineas[0]) {
-    nombre = lineas[0].replace(/[\u{1F1E6}-\u{1F1FF}\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "").trim();
-  }
+  // Si no hay un nombre claro NO se inventa uno con otra línea: queda "Sin nombre" y se marca
+  // para que lo corrijan antes de confirmar.
   nombre = nombre.replace(/^[-•*]\s*/, "").trim();
-  if (!nombre) nombre = "Sin nombre";
+  let revisar = "";
+  if (!nombre) {
+    nombre = "Sin nombre";
+    revisar = nombreDudoso ? `El nombre no es claro ("${nombreDudoso}"). Escríbelo a mano.` : "No se encontró la línea del nombre. Escríbelo a mano.";
+  }
 
   // Fecha de nacimiento y ciudad quedan en el comentario de importación (igual que con la hoja),
   // así "Copiar para Google Sheets" puede calcular la edad y poner la ciudad.
   const notas = [nacimiento && `Fecha de nacimiento: ${nacimiento}`, lugar && `Ciudad: ${lugar}`].filter(Boolean).join(" · ");
 
-  return { nombre, telefono, pais, idiomas, experiencia, ...(notas ? { notas } : {}) };
+  return { nombre, telefono, pais, idiomas, experiencia, ...(notas ? { notas } : {}), ...(revisar ? { revisar } : {}) };
 }
 
-// Divide el texto pegado (varios mensajes de Telegram) en bloques individuales y los parsea.
-function parseMensajesTelegram(textoCompleto) {
-  if (!textoCompleto || !textoCompleto.trim()) return [];
+// Divide el texto pegado (varios mensajes de Telegram) en bloques individuales y los lee.
+// Devuelve { contactos, omitidos }: NINGÚN mensaje se pierde en silencio; el que no se puede
+// leer va a "omitidos" con el motivo, para mostrarlo antes de confirmar.
+function analizarMensajesTelegram(textoCompleto) {
+  if (!textoCompleto || !String(textoCompleto).trim()) return { contactos: [], omitidos: [] };
 
-  const lineas = textoCompleto.split("\n");
+  const lineas = String(textoCompleto).replace(/\r/g, "").split("\n");
 
-  // La única señal 100% confiable de "aquí empieza un candidato nuevo" es la línea del nombre
-  // ("Nombre:" o "Ім'я") — no las líneas en blanco (a veces separan candidatos, a veces separan
-  // campos de UN MISMO candidato) ni las banderitas (no todos los formatos las traen).
-  const esLineaNombre = (linea) => {
-    const t = linea.trim();
-    if (!t) return false;
-    const lower = t.toLowerCase();
-    return lower.includes("ім") || /^nombre[s]?\s*:/i.test(t) || /^name\s*:/i.test(t);
-  };
-
+  // La señal de "aquí empieza un candidato nuevo" es la línea del nombre (ver esLineaNombre),
+  // no las líneas en blanco (a veces separan candidatos, a veces separan campos de UN MISMO
+  // candidato) ni las banderitas (no todos los formatos las traen).
   const indicesNombre = [];
   lineas.forEach((l, i) => { if (esLineaNombre(l)) indicesNombre.push(i); });
 
@@ -692,6 +727,9 @@ function parseMensajesTelegram(textoCompleto) {
       }
       return inicio;
     });
+    // Lo que haya ANTES del primer nombre también se revisa (antes se botaba sin avisar).
+    const antes = lineas.slice(0, limiteInicio[0]).join("\n");
+    if (/\d{3}|:/.test(antes)) bloquesCrudos.push(antes);
     for (let k = 0; k < indicesNombre.length; k++) {
       const inicio = limiteInicio[k];
       const fin = k + 1 < indicesNombre.length ? limiteInicio[k + 1] : lineas.length;
@@ -699,16 +737,20 @@ function parseMensajesTelegram(textoCompleto) {
     }
   } else {
     // Respaldo: si no se reconoce ninguna línea de nombre, usa el separador clásico de líneas en blanco.
-    bloquesCrudos = textoCompleto.split(/\n\s*\n+/);
+    bloquesCrudos = String(textoCompleto).split(/\n\s*\n+/);
   }
 
-  const resultados = [];
+  const contactos = [], omitidos = [];
   bloquesCrudos.forEach((bloque) => {
-    const parsed = parseMensajeIndividual(bloque);
-    if (parsed) resultados.push(parsed);
+    if (!bloque || !bloque.trim()) return;
+    const r = parseMensajeIndividual(bloque);
+    if (!r) return;
+    if (r.omitido) omitidos.push({ resumen: r.resumen, motivo: r.motivo });
+    else contactos.push(r);
   });
-  return resultados;
+  return { contactos, omitidos };
 }
+function parseMensajesTelegram(textoCompleto) { return analizarMensajesTelegram(textoCompleto).contactos; }
 
 function todayStr() {
   return new Date().toISOString().slice(0, 10);
@@ -2070,8 +2112,11 @@ function filaParaSheets(c, hoy = new Date()) {
   // Si lo guardado como teléfono no parece un teléfono (por ejemplo una fecha), no se pone en la
   // columna de teléfono: se deja vacía y el dato va a Información para revisarlo a mano.
   const telOk = esTelefonoCreible(c.telefono);
-  const info = telOk || !String(c.telefono || "").trim() ? informacion : [informacion, `Teléfono por revisar: ${c.telefono}`].filter(Boolean).join(" · ");
-  return [c.nombre, edadParaSheets(c, d, hoy), c.idiomas, ciudadParaSheets(c, d), telOk ? c.telefono : "", info].map(celdaSheets).join("\t");
+  let info = telOk || !String(c.telefono || "").trim() ? informacion : [informacion, `Teléfono por revisar: ${c.telefono}`].filter(Boolean).join(" · ");
+  // Igual con el nombre: "B1" o un número guardado como nombre no se copia como nombre.
+  const nombreOk = nombreCreible(c.nombre);
+  if (!nombreOk && String(c.nombre || "").trim() && c.nombre !== "Sin nombre") info = [info, `Nombre por revisar: ${c.nombre}`].filter(Boolean).join(" · ");
+  return [nombreOk ? c.nombre : "", edadParaSheets(c, d, hoy), c.idiomas, ciudadParaSheets(c, d), telOk ? c.telefono : "", info].map(celdaSheets).join("\t");
 }
 function textoParaSheets(candidatos, hoy = new Date()) { return (candidatos || []).map((c) => filaParaSheets(c, hoy)).join("\n"); }
 // ===== Fin copiar para Google Sheets =====
@@ -2102,30 +2147,43 @@ function separarCeldas(linea) {
   if (linea.includes(";")) return linea.split(";");
   return linea.split(",");
 }
-// Devuelve { filas, error }. Cada fila: { nombre, telefono, idiomas, pais, notas }.
+// Devuelve { filas, omitidas, error }. Cada fila: { nombre, telefono, idiomas, pais, notas }.
+// "omitidas": filas con datos que no se pueden agregar, con el número de fila y el motivo
+// (ninguna se salta en silencio). Las filas totalmente vacías sí se ignoran.
 function parseTablaTrafico(texto) {
   const lineas = String(texto || "").split(/\r?\n/).filter((l) => l.trim());
-  if (lineas.length === 0) return { filas: [], error: null };
+  if (lineas.length === 0) return { filas: [], omitidas: [], error: null };
   const titulos = separarCeldas(lineas[0]).map(normalizarTexto);
   const col = {};
   titulos.forEach((t, i) => {
     for (const [campo, re] of COLUMNAS_TRAFICO) if (col[campo] === undefined && re.test(t)) { col[campo] = i; break; }
   });
-  if (col.telefono === undefined) return { filas: [], error: "La primera fila debe tener los títulos de la hoja (por ejemplo: Nombre, Numero telefono). Copia también la fila de títulos." };
+  if (col.telefono === undefined) return { filas: [], omitidas: [], error: "La primera fila debe tener los títulos de la hoja (por ejemplo: Nombre, Numero telefono). Copia también la fila de títulos." };
   const celda = (cs, campo) => (col[campo] === undefined ? "" : String(cs[col[campo]] || "").trim());
-  const filas = [];
-  for (const linea of lineas.slice(1)) {
+  const filas = [], omitidas = [];
+  // Número de fila tal como se ve en la hoja (la fila de títulos es la 1).
+  let numFila = 1;
+  for (const linea of String(texto || "").split(/\r?\n/).slice(String(texto || "").split(/\r?\n/).findIndex((l) => l.trim()) + 1)) {
+    numFila += 1;
+    if (!linea.trim() || !linea.replace(/[\t;,]/g, "").trim()) continue; // fila vacía
     const cs = separarCeldas(linea);
     const telefono = celda(cs, "telefono");
-    if (!telefono) continue;
+    const nombreCelda = celda(cs, "nombre");
+    if (!telefono) { omitidas.push({ fila: numFila, resumen: nombreCelda || cs.filter((x) => x && x.trim()).slice(0, 2).join(" / "), motivo: "no tiene número de teléfono" }); continue; }
+    // Teléfono creíble, o usuario de Telegram (con o sin "@") como en Tráfico Propio.
+    if (!esTelefonoCreible(telefono) && !/^@?[A-Za-z][\w.]{3,31}$/.test(telefono)) { omitidas.push({ fila: numFila, resumen: `${nombreCelda || "Sin nombre"} — ${telefono}`, motivo: "el número de teléfono no es claro" }); continue; }
     const notas = [
       celda(cs, "edad") && `Edad: ${celda(cs, "edad")}`,
       celda(cs, "ciudad") && `Ciudad: ${celda(cs, "ciudad")}`,
       celda(cs, "notas"),
     ].filter(Boolean).join(" · ");
-    filas.push({ nombre: celda(cs, "nombre"), telefono, idiomas: celda(cs, "idiomas"), pais: celda(cs, "pais") || celda(cs, "ciudad"), notas });
+    // El nombre sale SOLO de la columna Nombre y solo si parece un nombre (no "B1", ni un número).
+    const nombre = nombreCreible(nombreCelda) ? nombreCelda : "";
+    const fila = { nombre, telefono, idiomas: celda(cs, "idiomas"), pais: celda(cs, "pais") || celda(cs, "ciudad"), notas };
+    if (!nombre) fila.revisar = nombreCelda ? `El nombre no es claro ("${nombreCelda}"). Escríbelo a mano.` : "La fila no tiene nombre. Escríbelo a mano.";
+    filas.push(fila);
   }
-  return { filas, error: null };
+  return { filas, omitidas, error: null };
 }
 // Quita los que ya existen en la app (mismo número o usuario de Telegram) o se repiten en lo pegado.
 function separarRepetidos(filas, candidatos) {
@@ -2148,6 +2206,8 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
   const [modo, setModo] = useState("telegram");
   const [fuente, setFuente] = useState("Tráfico Empresa");
   const [avisoTabla, setAvisoTabla] = useState("");
+  // Mensajes o filas que NO se pudieron agregar, con el motivo (se muestran antes de confirmar).
+  const [omitidos, setOmitidos] = useState([]);
 
   const nombreDe = (id) => nombreUsuarioPorId(id, usuarios);
   const ORDEN_ASIGNACION = ordenAsignacion(usuarios);
@@ -2193,14 +2253,27 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
   const analizar = () => {
     let parseados;
     setAvisoTabla("");
-    if (modo === "tabla") {
-      const { filas, error } = parseTablaTrafico(texto);
-      if (error) { setAvisoTabla(error); setBorradores(null); return; }
-      const { nuevas, repetidas } = separarRepetidos(filas, candidatos);
-      if (repetidas.length) setAvisoTabla(`${repetidas.length} contacto(s) ya estaban en la app (mismo número o Telegram) y no se agregan: ${repetidas.map((r) => r.nombre || r.telefono).slice(0, 8).join(", ")}${repetidas.length > 8 ? "…" : ""}`);
-      parseados = nuevas.map((f) => ({ ...f, experiencia: "", fuente }));
-    } else {
-      parseados = parseMensajesTelegram(texto);
+    setOmitidos([]);
+    try {
+      if (modo === "tabla") {
+        const { filas, omitidas, error } = parseTablaTrafico(texto);
+        if (error) { setAvisoTabla(error); setBorradores(null); return; }
+        const { nuevas, repetidas } = separarRepetidos(filas, candidatos);
+        setOmitidos([
+          ...(omitidas || []).map((o) => ({ resumen: `Fila ${o.fila}: ${o.resumen || "(sin nombre)"}`, motivo: o.motivo })),
+          ...repetidas.map((r) => ({ resumen: `${r.nombre || "Sin nombre"} — ${r.telefono}`, motivo: "ya está en la app (mismo número o Telegram)" })),
+        ]);
+        parseados = nuevas.map((f) => ({ ...f, nombre: f.nombre || "Sin nombre", experiencia: "", fuente }));
+      } else {
+        const { contactos, omitidos: om } = analizarMensajesTelegram(texto);
+        setOmitidos(om);
+        parseados = contactos;
+      }
+    } catch (e) {
+      // Nunca dejar la pantalla rota: se avisa y no se importa nada.
+      setAvisoTabla("No se pudo leer el texto pegado. No se importó nada. Revisa el formato e intenta de nuevo.");
+      setBorradores(null);
+      return;
     }
     if (parseados.length === 0) {
       setBorradores([]);
@@ -2262,6 +2335,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
     onUpdatePuntero(nuevoPuntero);
     onImportado(nuevos.map((n) => n.id));
     setBorradores(null);
+    setOmitidos([]);
     setTexto("");
   };
 
@@ -2381,13 +2455,28 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
             </div>
             {borradores.length > 0 && <NeonButton active onClick={confirmarImportacion}>Confirmar e importar todos</NeonButton>}
           </div>
+          {omitidos.length > 0 && (
+            <div style={{ border: `1px solid ${COLORS.neonAmber}`, borderRadius: 4, padding: 10, marginBottom: 12 }}>
+              <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonAmber, marginBottom: 6, letterSpacing: 1 }}>
+                {omitidos.length} NO SE AGREGAN — REVÍSALOS Y PÁSALOS A MANO SI HACE FALTA
+              </div>
+              {omitidos.map((o, i) => (
+                <div key={i} style={{ fontFamily: FONT_BODY, fontSize: 12, color: COLORS.white, marginBottom: 4 }}>
+                  {o.resumen || "(mensaje vacío)"} <span style={{ color: COLORS.textMuted }}>— {o.motivo}</span>
+                </div>
+              ))}
+            </div>
+          )}
           {borradores.length === 0 && (
             <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.textMuted }}>
               No se detectó ningún contacto con teléfono en el texto pegado. Revisa el formato e intenta de nuevo.
             </div>
           )}
           {borradores.map((b) => (
-            <div key={b.key} style={{ border: `1px solid ${COLORS.border}`, borderRadius: 4, padding: 12, marginBottom: 10 }}>
+            <div key={b.key} style={{ border: `1px solid ${b.revisar && (!b.nombre || b.nombre === "Sin nombre") ? COLORS.neonAmber : COLORS.border}`, borderRadius: 4, padding: 12, marginBottom: 10 }}>
+              {b.revisar && (!b.nombre || b.nombre === "Sin nombre") && (
+                <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonAmber, marginBottom: 8 }}>{b.revisar}</div>
+              )}
               <div style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
                 <input value={b.nombre} onChange={(e) => actualizarBorrador(b.key, "nombre", e.target.value)} placeholder="Nombre"
                   style={{ flex: "1 1 160px", background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "8px 10px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 13, outline: "none" }} />

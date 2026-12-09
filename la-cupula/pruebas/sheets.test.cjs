@@ -8,7 +8,9 @@ const desde = app.indexOf('// ===== Copiar para Google Sheets =====')
 const hasta = app.indexOf('// ===== Fin copiar para Google Sheets =====')
 const edadDesde = app.indexOf('// ===== Edad y país (lectura de datos) =====')
 const edadHasta = app.indexOf('// ===== Fin edad y país =====')
-const S = new Function(app.slice(edadDesde, edadHasta) + app.slice(desde, hasta) + '\nreturn { filaParaSheets, textoParaSheets };')()
+const nomDesde = app.indexOf('// ===== Nombres (lectura de datos) =====')
+const nomHasta = app.indexOf('// ===== Fin nombres =====')
+const S = new Function(app.slice(edadDesde, edadHasta) + app.slice(nomDesde, nomHasta) + app.slice(desde, hasta) + '\nreturn { filaParaSheets, textoParaSheets };')()
 
 // 1) Importado de la hoja: edad, ciudad e información salen del comentario de importación.
 const importado = {
@@ -66,4 +68,9 @@ assert.strictEqual(S.filaParaSheets(telComoFecha, HOY).split('\t')[1], '')
 const telComoFecha2 = { telefono: '+57 300 000 0006', comentarios: [{ autorId: 'importacion', texto: 'Fecha de nacimiento: +380501234567' }] }
 assert.strictEqual(S.filaParaSheets(telComoFecha2, HOY).split('\t')[1], '')
 console.log('OK 6: fecha y teléfono no se mezclan')
+
+// 7) Un nombre como "B1" guardado por error no se copia como nombre; va a Información.
+assert.deepStrictEqual(S.filaParaSheets({ nombre: 'B1', telefono: '+57 300 000 0030' }, HOY).split('\t'), ['', '', '', 'Colombia', '+57 300 000 0030', 'Nombre por revisar: B1'])
+assert.strictEqual(S.filaParaSheets({ nombre: 'Sin nombre', telefono: '+57 300 000 0031' }, HOY).split('\t')[5], '')
+console.log('OK 7: nombres por revisar')
 console.log('TODO OK')
