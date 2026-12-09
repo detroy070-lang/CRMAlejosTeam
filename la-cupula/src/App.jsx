@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { initializeApp } from "firebase/app";
 import { getDatabase, ref as rtdbRef, onValue as rtdbOnValue, set as rtdbSet, onDisconnect as rtdbOnDisconnect, update as rtdbUpdate, get as rtdbGet } from "firebase/database";
 import { io } from "socket.io-client";
+import { IDIOMAS, IDIOMA_STORAGE_KEY, idiomaDeUsuario, fijarIdioma, tr, localeFechas } from "./idioma.js";
 
 // ── Conexión real y compartida a Firebase Realtime Database ──
 const FIREBASE_DB_URL = "https://the-cupule-7cd07-default-rtdb.firebaseio.com";
@@ -1276,14 +1277,14 @@ function LoginScreen({ users, onLogin }) {
   const titulo = "LA CÚPULA".split("");
 
   const submit = () => {
-    if (!usuario.trim() || !password.trim()) { setError("Ingresa usuario y contraseña."); return; }
+    if (!usuario.trim() || !password.trim()) { setError(tr("Ingresa usuario y contraseña.")); return; }
     // Las contraseñas las crea el líder en la sección "Usuarios" y viven en la base de datos, no en el código.
     const found = users.find((u) => !u.desactivado && u.password && u.usuario.toLowerCase() === usuario.trim().toLowerCase() && u.password === password);
-    setScanning(true); setStatus("ESCANEANDO IDENTIDAD..."); setError("");
-    setTimeout(() => setStatus(found ? "IDENTIDAD VERIFICADA" : "ACCESO DENEGADO"), 900);
+    setScanning(true); setStatus(tr("ESCANEANDO IDENTIDAD...")); setError("");
+    setTimeout(() => setStatus(tr(found ? "IDENTIDAD VERIFICADA" : "ACCESO DENEGADO")), 900);
     setTimeout(() => {
       setScanning(false); setStatus("");
-      if (found) onLogin(found); else setError("Usuario o contraseña incorrectos.");
+      if (found) onLogin(found); else setError(tr("Usuario o contraseña incorrectos."));
     }, 1500);
   };
 
@@ -1332,15 +1333,15 @@ function LoginScreen({ users, onLogin }) {
           </>
         )}
         <div style={{ textAlign: "center", marginBottom: 26 }}>
-          <div style={{ fontFamily: FONT_MONO, fontSize: 10, letterSpacing: 3, color: COLORS.textMuted }}>SISTEMA INTERNO — ACCESO RESTRINGIDO</div>
+          <div style={{ fontFamily: FONT_MONO, fontSize: 10, letterSpacing: 3, color: COLORS.textMuted }}>{tr("SISTEMA INTERNO — ACCESO RESTRINGIDO")}</div>
         </div>
         <div style={{ marginBottom: 16 }}>
-          <label style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonRed, letterSpacing: 1.5 }}>USUARIO</label>
-          <input value={usuario} onChange={(e) => setUsuario(e.target.value)} placeholder="Tu usuario"
+          <label style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonRed, letterSpacing: 1.5 }}>{tr("USUARIO")}</label>
+          <input value={usuario} onChange={(e) => setUsuario(e.target.value)} placeholder={tr("Tu usuario")}
             style={{ width: "100%", marginTop: 7, background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "11px 12px", color: COLORS.white, fontSize: 15, outline: "none", boxSizing: "border-box", fontFamily: FONT_BODY, fontWeight: 600 }} />
         </div>
         <div style={{ marginBottom: 24 }}>
-          <label style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonRed, letterSpacing: 1.5 }}>CONTRASEÑA</label>
+          <label style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonRed, letterSpacing: 1.5 }}>{tr("CONTRASEÑA")}</label>
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()}
             style={{ width: "100%", marginTop: 7, background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "11px 12px", color: COLORS.white, fontSize: 15, outline: "none", boxSizing: "border-box", fontFamily: FONT_BODY, fontWeight: 600 }} />
         </div>
@@ -1350,7 +1351,7 @@ function LoginScreen({ users, onLogin }) {
           width: "100%", padding: "13px 0", background: `linear-gradient(180deg, ${COLORS.neonRed}22, ${COLORS.neonRed}0a)`,
           border: `2px solid ${COLORS.neonRed}`, borderRadius: 5, color: COLORS.white, fontFamily: FONT_DISPLAY, fontWeight: 400,
           fontSize: 18, letterSpacing: 3, cursor: "pointer", boxShadow: `0 0 24px ${COLORS.neonRed}55, inset 0 1px 0 ${COLORS.white}22`, textShadow: `0 0 10px ${COLORS.neonRed}`,
-        }}>INGRESAR</button>
+        }}>{tr("INGRESAR")}</button>
       </div>
     </div>
   );
@@ -1366,7 +1367,7 @@ function useIsMobile() {
   return isMobile;
 }
 
-function Sidebar({ user, active, setActive, onLogout, isMobile, abierto, onCerrar, mensajesNoLeidos = 0 }) {
+function Sidebar({ user, active, setActive, onLogout, isMobile, abierto, onCerrar, mensajesNoLeidos = 0, idioma, onCambiarIdioma }) {
   const itemsLider = [
     { id: "hoy", label: "Hoy" }, { id: "dashboard", label: "Resumen" }, { id: "trafico", label: "Tráfico" },
     { id: "importar", label: "Importar" },
@@ -1416,7 +1417,7 @@ function Sidebar({ user, active, setActive, onLogout, isMobile, abierto, onCerra
             fontFamily: FONT_BODY, fontSize: 14, fontWeight: 700, cursor: "pointer", letterSpacing: 0.5, textTransform: "uppercase",
             display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8,
           }}>
-            <span>{it.label}</span>
+            <span>{tr(it.label)}</span>
             {it.id === "chat" && mensajesNoLeidos > 0 && (
               <span style={{
                 background: COLORS.neonRed, color: COLORS.white, borderRadius: 10, minWidth: 18, height: 18,
@@ -1429,8 +1430,16 @@ function Sidebar({ user, active, setActive, onLogout, isMobile, abierto, onCerra
         <div style={{ flex: 1 }} />
         <div style={{ borderTop: `1px solid ${COLORS.border}`, paddingTop: 14, marginTop: 14 }}>
           <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.white, fontWeight: 700, textTransform: "uppercase" }}>{user.nombre}</div>
-          <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.neonBlue, marginBottom: 10 }}>{user.rol === "lider" ? "LÍDER" : "AGENTE"} · NIVEL {user.nivel}</div>
-          <button onClick={onLogout} style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, background: "none", border: "none", cursor: "pointer", padding: 0, textDecoration: "underline", letterSpacing: 1 }}>CERRAR SESIÓN</button>
+          <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.neonBlue, marginBottom: 10 }}>{tr(user.rol === "lider" ? "LÍDER" : "AGENTE")} · {tr("NIVEL")} {user.nivel}</div>
+          {onCambiarIdioma && (
+            <label style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10, fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, letterSpacing: 1 }}>
+              {tr("IDIOMA")}
+              <select value={idioma} onChange={(e) => onCambiarIdioma(e.target.value)} style={{ background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, color: COLORS.white, fontFamily: FONT_BODY, fontSize: 12, padding: "3px 6px", outline: "none" }}>
+                {IDIOMAS.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
+              </select>
+            </label>
+          )}
+          <button onClick={onLogout} style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, background: "none", border: "none", cursor: "pointer", padding: 0, textDecoration: "underline", letterSpacing: 1 }}>{tr("CERRAR SESIÓN")}</button>
         </div>
       </div>
     </>
@@ -1580,7 +1589,7 @@ function PanelMetaMensual({ candidatos, agentes, esLider }) {
   const selector = (
     <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
       <button style={flecha} onClick={() => setMes(moverMes(mes, -1))}>‹</button>
-      <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.white, letterSpacing: 1, textTransform: "uppercase" }}>{nombreMes(mes)}</span>
+      <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.white, letterSpacing: 1, textTransform: "uppercase" }}>{tr(nombreMes(mes))}</span>
       <button style={flecha} onClick={() => setMes(moverMes(mes, 1))}>›</button>
     </div>
   );
@@ -1590,21 +1599,21 @@ function PanelMetaMensual({ candidatos, agentes, esLider }) {
     return (
       <Card style={{ marginBottom: 14 }}>
         <CornerFrame color={ok ? COLORS.neonSuccess : COLORS.steel} size={14} thickness={2} />
-        <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 10, letterSpacing: 1 }}>META DEL MES: {m.meta} CONTRATACIONES EFECTIVAS (+2 DÍAS)</div>
+        <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 10, letterSpacing: 1 }}>{tr("META DEL MES: {n} CONTRATACIONES EFECTIVAS (+2 DÍAS)", { n: m.meta })}</div>
         {selector}
         <div style={{ display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap", marginBottom: 14 }}>
           <ProgressRing value={m.efectivas} max={m.meta} size={72} color={ok ? COLORS.neonSuccess : COLORS.neonAmber}>
             <span style={{ fontSize: 13, fontWeight: 700, color: COLORS.white, fontFamily: FONT_MONO }}>{m.efectivas}/{m.meta}</span>
           </ProgressRing>
           <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.white }}>
-            <div style={{ fontWeight: 700 }}>{ok ? "¡Meta cumplida!" : `Faltan ${m.faltan} contratación${m.faltan === 1 ? "" : "es"}`}</div>
-            <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted }}>Avance {m.pctMeta}% · Efectividad {m.pctEfectividad}%{m.alertas ? ` · ⚠ ${m.alertas} alerta${m.alertas === 1 ? "" : "s"} de exclusividad` : ""}</div>
+            <div style={{ fontWeight: 700 }}>{ok ? tr("¡Meta cumplida!") : m.faltan === 1 ? tr("Falta 1 contratación") : tr("Faltan {n} contrataciones", { n: m.faltan })}</div>
+            <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted }}>{tr("Avance")} {m.pctMeta}% · {tr("Efectividad")} {m.pctEfectividad}%{m.alertas ? ` · ⚠ ${m.alertas === 1 ? tr("1 alerta de exclusividad") : tr("{n} alertas de exclusividad", { n: m.alertas })}` : ""}</div>
           </div>
         </div>
         {pasos.map(([clave, label]) => (
           <div key={clave} style={{ marginBottom: 10 }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 4, fontFamily: FONT_BODY, fontWeight: 600 }}>
-              <span style={{ color: COLORS.white }}>{label}</span><span style={{ color: COLORS.neonRed, fontFamily: FONT_MONO }}>{m[clave]}</span>
+              <span style={{ color: COLORS.white }}>{tr(label)}</span><span style={{ color: COLORS.neonRed, fontFamily: FONT_MONO }}>{m[clave]}</span>
             </div>
             <div style={{ height: 6, background: COLORS.bgBase, borderRadius: 2, overflow: "hidden", border: `1px solid ${COLORS.border}` }}>
               <div style={{ width: `${m.enviados ? (m[clave] / m.enviados) * 100 : 0}%`, height: "100%", background: clave === "efectivas" ? COLORS.neonSuccess : COLORS.neonRed }} />
@@ -1626,7 +1635,7 @@ function PanelMetaMensual({ candidatos, agentes, esLider }) {
         <thead>
           <tr>
             <th style={{ ...celda, textAlign: "left", color: COLORS.textMuted, borderTop: "none" }}>Agente</th>
-            {pasos.map(([k, label]) => <th key={k} style={{ ...celda, color: COLORS.textMuted, borderTop: "none", fontSize: 10 }}>{label}</th>)}
+            {pasos.map(([k, label]) => <th key={k} style={{ ...celda, color: COLORS.textMuted, borderTop: "none", fontSize: 10 }}>{tr(label)}</th>)}
             <th style={{ ...celda, color: COLORS.textMuted, borderTop: "none", fontSize: 10 }}>Meta</th>
             <th style={{ ...celda, color: COLORS.textMuted, borderTop: "none", fontSize: 10 }}>⚠ Exclusividad</th>
           </tr>
@@ -1659,35 +1668,35 @@ function DashboardAgente({ user, tareas, candidatos }) {
   return (
     <div>
       <EpicDome height={100} />
-      <h2 style={{ color: COLORS.white, fontFamily: FONT_DISPLAY, fontSize: 26, letterSpacing: 1, marginBottom: 4, textTransform: "uppercase" }}>Bienvenido, {user.nombre}</h2>
-      <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 20, letterSpacing: 0.5 }}>{pendientes.length === 1 ? "1 TAREA PENDIENTE HOY" : `${pendientes.length} TAREAS PENDIENTES HOY`}</div>
+      <h2 style={{ color: COLORS.white, fontFamily: FONT_DISPLAY, fontSize: 26, letterSpacing: 1, marginBottom: 4, textTransform: "uppercase" }}>{tr("Bienvenido, {nombre}", { nombre: user.nombre })}</h2>
+      <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 20, letterSpacing: 0.5 }}>{pendientes.length === 1 ? tr("1 TAREA PENDIENTE HOY") : tr("{n} TAREAS PENDIENTES HOY", { n: pendientes.length })}</div>
       <div style={{ display: "flex", gap: 14, marginBottom: 14 }}>
         <Card style={{ flex: 1, display: "flex", alignItems: "center", gap: 16 }}>
           <CornerFrame color={COLORS.steel} size={14} thickness={2} />
           <ProgressRing value={user.puntos} max={600} size={64} color={COLORS.neonRed}>
-            <span style={{ fontSize: 11, fontWeight: 700, color: COLORS.neonRed, fontFamily: FONT_MONO }}>Nivel {user.nivel}</span>
+            <span style={{ fontSize: 11, fontWeight: 700, color: COLORS.neonRed, fontFamily: FONT_MONO }}>{tr("Nivel")} {user.nivel}</span>
           </ProgressRing>
           <div>
-            <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, letterSpacing: 1 }}>PUNTOS TOTALES</div>
+            <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, letterSpacing: 1 }}>{tr("PUNTOS TOTALES")}</div>
             <div style={{ fontSize: 26, fontWeight: 400, color: COLORS.white, fontFamily: FONT_DISPLAY }}>{user.puntos}</div>
           </div>
         </Card>
-        <MetricCard label="TAREAS DE HOY" value={misTareas.length} color={COLORS.neonBlue} />
+        <MetricCard label={tr("TAREAS DE HOY")} value={misTareas.length} color={COLORS.neonBlue} />
       </div>
       <Card style={{ marginBottom: 14 }}>
         <CornerFrame color={prog >= CUOTA_DIARIA_ENTREVISTA ? COLORS.neonSuccess : COLORS.neonAmber} size={14} thickness={2} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div>
-            <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, letterSpacing: 1, marginBottom: 4 }}>META DE HOY: ENVIADOS A ENTREVISTA</div>
-            <div style={{ fontFamily: FONT_DISPLAY, fontSize: 22, color: prog >= CUOTA_DIARIA_ENTREVISTA ? COLORS.neonSuccess : COLORS.neonAmber }}>{prog} de {CUOTA_DIARIA_ENTREVISTA}</div>
+            <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, letterSpacing: 1, marginBottom: 4 }}>{tr("META DE HOY: ENVIADOS A ENTREVISTA")}</div>
+            <div style={{ fontFamily: FONT_DISPLAY, fontSize: 22, color: prog >= CUOTA_DIARIA_ENTREVISTA ? COLORS.neonSuccess : COLORS.neonAmber }}>{tr("{a} de {b}", { a: prog, b: CUOTA_DIARIA_ENTREVISTA })}</div>
           </div>
-          {prog >= CUOTA_DIARIA_ENTREVISTA ? <Badge color={COLORS.neonSuccess}>Cumplida</Badge> : <Badge color={COLORS.neonAmber}>Faltan {CUOTA_DIARIA_ENTREVISTA - prog}</Badge>}
+          {prog >= CUOTA_DIARIA_ENTREVISTA ? <Badge color={COLORS.neonSuccess}>{tr("Cumplida")}</Badge> : <Badge color={COLORS.neonAmber}>{tr("Faltan {n}", { n: CUOTA_DIARIA_ENTREVISTA - prog })}</Badge>}
         </div>
       </Card>
       <PanelMetaMensual candidatos={candidatos} agentes={[user]} esLider={false} />
       <Card>
         <CornerFrame color={COLORS.steel} size={14} thickness={2} />
-        <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 12, letterSpacing: 1 }}>MIS TAREAS</div>
+        <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 12, letterSpacing: 1 }}>{tr("MIS TAREAS")}</div>
         {misTareas.map((t) => (
           <div key={t.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 0", borderBottom: `1px solid ${COLORS.border}` }}>
             <div>
@@ -1695,7 +1704,7 @@ function DashboardAgente({ user, tareas, candidatos }) {
               <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted }}>{t.tipo === "cronometro" ? `${t.duracionMinutos} min` : t.fechaLimite}</div>
             </div>
             <Badge color={t.estado === "completada" ? COLORS.neonSuccess : t.estado === "vencida" ? COLORS.neonRed : t.estado === "en_progreso" ? COLORS.neonAmber : COLORS.steel}>
-              {ESTADO_TAREA_TEXTO[t.estado] || "Pendiente"}
+              {tr(ESTADO_TAREA_TEXTO[t.estado] || "Pendiente")}
             </Badge>
           </div>
         ))}
@@ -1885,7 +1894,7 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
       document.execCommand("copy");
       marcarCopiado();
     } catch (e) {
-      window.prompt("No se pudo copiar solo — copia este texto manualmente (ya está seleccionado, solo Ctrl+C):", texto);
+      window.prompt(tr("No se pudo copiar solo — copia este texto manualmente (ya está seleccionado, solo Ctrl+C):"), texto);
     }
     document.body.removeChild(areaTemporal);
   };
@@ -1897,28 +1906,28 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
         <div>
           <div style={{ fontSize: 15, color: COLORS.white, fontWeight: 700, fontFamily: FONT_BODY }}>{c.nombre}</div>
           <div style={{ fontSize: 12, color: COLORS.textMuted, fontFamily: FONT_MONO }}>
-            {c.telefono}{c.pais ? ` · ${c.pais}` : ""}{c.agenteId ? ` · asignado a ${nombreUsuarioPorId(c.agenteId, USUARIOS_REALES)}` : ""}
+            {c.telefono}{c.pais ? ` · ${c.pais}` : ""}{c.agenteId ? ` · ${tr("asignado a")} ${nombreUsuarioPorId(c.agenteId, USUARIOS_REALES)}` : ""}
           </div>
           {(c.idiomas || c.experiencia) && (
             <div style={{ fontSize: 11, color: COLORS.neonBlue, fontFamily: FONT_MONO, marginTop: 4 }}>
-              {c.idiomas ? `Idiomas: ${c.idiomas}` : ""}{c.idiomas && c.experiencia ? " · " : ""}{c.experiencia ? `Experiencia: ${c.experiencia}` : ""}
+              {c.idiomas ? `${tr("Idiomas")}: ${c.idiomas}` : ""}{c.idiomas && c.experiencia ? " · " : ""}{c.experiencia ? `${tr("Experiencia")}: ${c.experiencia}` : ""}
             </div>
           )}
         </div>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-          {c.resultado && <Badge color={RESULTADOS_FINALES.find((r) => r.id === c.resultado)?.color}>{RESULTADOS_FINALES.find((r) => r.id === c.resultado)?.label}</Badge>}
-          {c.desechado && <Badge color={COLORS.textMuted}>Desechado</Badge>}
-          <button onClick={() => toggleDesechado(c.id)} title={c.desechado ? "Restaurar a la bandeja" : "Desechar (no se borra, solo se esconde)"} style={{ background: "none", border: "none", color: c.desechado ? COLORS.neonSuccess : COLORS.textMuted, fontFamily: FONT_MONO, fontSize: 11, cursor: "pointer" }}>{c.desechado ? "↩" : "🗂"}</button>
+          {c.resultado && <Badge color={RESULTADOS_FINALES.find((r) => r.id === c.resultado)?.color}>{tr(RESULTADOS_FINALES.find((r) => r.id === c.resultado)?.label)}</Badge>}
+          {c.desechado && <Badge color={COLORS.textMuted}>{tr("Desechado")}</Badge>}
+          <button onClick={() => toggleDesechado(c.id)} title={tr(c.desechado ? "Restaurar a la bandeja" : "Desechar (no se borra, solo se esconde)")} style={{ background: "none", border: "none", color: c.desechado ? COLORS.neonSuccess : COLORS.textMuted, fontFamily: FONT_MONO, fontSize: 11, cursor: "pointer" }}>{c.desechado ? "↩" : "🗂"}</button>
           {esLider && (
-            <button onClick={() => eliminarCandidato(c.id)} title="Enviar a la papelera" style={{ background: "none", border: "none", color: COLORS.textMuted, fontFamily: FONT_MONO, fontSize: 11, cursor: "pointer" }}>🗑</button>
+            <button onClick={() => eliminarCandidato(c.id)} title={tr("Enviar a la papelera")} style={{ background: "none", border: "none", color: COLORS.textMuted, fontFamily: FONT_MONO, fontSize: 11, cursor: "pointer" }}>🗑</button>
           )}
         </div>
       </div>
       <div style={{ display: "flex", gap: 14, marginBottom: 10, paddingBottom: 10, borderBottom: `1px solid ${COLORS.border}`, flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, color: c.llamado ? COLORS.neonSuccess : COLORS.textMuted, textTransform: "uppercase" }}>
-          Llamado:
+          {tr("Llamado:")}
           {[1, 2, 3].map((n) => (
-            <label key={n} title={`Se llamó en el intento ${n}`} style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer", color: c[`intento${n}`] ? COLORS.neonSuccess : COLORS.textMuted }}>
+            <label key={n} title={tr("Se llamó en el intento {n}", { n })} style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer", color: c[`intento${n}`] ? COLORS.neonSuccess : COLORS.textMuted }}>
               <input type="checkbox" checked={!!c[`intento${n}`]} onChange={() => toggleIntento(c.id, n)} style={{ accentColor: COLORS.neonSuccess, width: 15, height: 15, cursor: "pointer" }} />
               {n}°
             </label>
@@ -1926,26 +1935,26 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
         </div>
         <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, color: c.contestado ? COLORS.neonSuccess : COLORS.textMuted, textTransform: "uppercase" }}>
           <input type="checkbox" checked={!!c.contestado} onChange={() => toggleContestado(c.id)} style={{ accentColor: COLORS.neonSuccess, width: 15, height: 15, cursor: "pointer" }} />
-          Contestó
+          {tr("Contestó")}
         </label>
         <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, color: c.noInteresado ? COLORS.neonRed : COLORS.textMuted, textTransform: "uppercase" }}>
           <input type="checkbox" checked={!!c.noInteresado} onChange={() => toggleNoInteresado(c.id)} style={{ accentColor: COLORS.neonRed, width: 15, height: 15, cursor: "pointer" }} />
-          No interesado
+          {tr("No interesado")}
         </label>
         {c.enviadoEntrevista ? (
           <>
-            <Badge color={COLORS.neonAmber}>✓ Enviado al líder</Badge>
+            <Badge color={COLORS.neonAmber}>✓ {tr("Enviado al líder")}</Badge>
             {puedeDeshacerEnvio(c) && (
-              <NeonButton small onClick={() => deshacerEnvio(c.id)} title="Disponible por 10 minutos desde el envío">↩ Deshacer envío</NeonButton>
+              <NeonButton small onClick={() => deshacerEnvio(c.id)} title={tr("Disponible por 10 minutos desde el envío")}>↩ {tr("Deshacer envío")}</NeonButton>
             )}
           </>
         ) : (
-          <NeonButton small active onClick={() => enviarAEntrevista(c.id)}>Enviar al líder →</NeonButton>
+          <NeonButton small active onClick={() => enviarAEntrevista(c.id)}>{tr("Enviar al líder →")}</NeonButton>
         )}
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
         {ESTADOS_LLAMADA.map((e) => (
-          <NeonButton key={e.id} small active={c.estadoLlamada === e.id} onClick={() => marcarLlamada(c.id, e.id)}>{e.label}</NeonButton>
+          <NeonButton key={e.id} small active={c.estadoLlamada === e.id} onClick={() => marcarLlamada(c.id, e.id)}>{tr(e.label)}</NeonButton>
         ))}
       </div>
       {(c.estadoLlamada === "interesado" || c.estadoLlamada === "requisitos") && (
@@ -1955,7 +1964,7 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
               fontSize: 11, fontWeight: 700, padding: "5px 10px", borderRadius: 4, cursor: "pointer",
               background: c.resultado === r.id ? r.color + "22" : "transparent", border: `1px solid ${c.resultado === r.id ? r.color : COLORS.steel}`,
               color: c.resultado === r.id ? r.color : COLORS.textMuted, fontFamily: FONT_BODY, textTransform: "uppercase", letterSpacing: 0.3,
-            }}>{r.label}</button>
+            }}>{tr(r.label)}</button>
           ))}
         </div>
       )}
@@ -1964,20 +1973,20 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
 
   return (
     <div>
-      <SectionTitle>Tráfico de contactos</SectionTitle>
+      <SectionTitle>{tr("Tráfico de contactos")}</SectionTitle>
 
       <Card style={{ marginBottom: 14 }}>
         <CornerFrame color={COLORS.neonBlue} size={12} thickness={2} />
         <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, flexWrap: "wrap" }}>
-          <NeonButton small onClick={() => cambiarDia(-1)}>← Día anterior</NeonButton>
+          <NeonButton small onClick={() => cambiarDia(-1)}>{tr("← Día anterior")}</NeonButton>
           <input
             type="date" value={fechaSeleccionada}
             onChange={(e) => { setFechaSeleccionada(e.target.value); setMostrarAnteriores(false); }}
             style={{ background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "8px 10px", color: COLORS.white, fontFamily: FONT_MONO, fontSize: 13, outline: "none" }}
           />
-          <NeonButton small onClick={() => cambiarDia(1)}>Día siguiente →</NeonButton>
+          <NeonButton small onClick={() => cambiarDia(1)}>{tr("Día siguiente →")}</NeonButton>
           {fechaSeleccionada !== todayStr() && (
-            <NeonButton small active onClick={() => { setFechaSeleccionada(todayStr()); setMostrarAnteriores(false); }}>Hoy</NeonButton>
+            <NeonButton small active onClick={() => { setFechaSeleccionada(todayStr()); setMostrarAnteriores(false); }}>{tr("Hoy")}</NeonButton>
           )}
         </div>
       </Card>
@@ -1986,11 +1995,11 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
         <CornerFrame color={COLORS.neonSuccess} size={12} thickness={2} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
           <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted }}>
-            Copia lo del día seleccionado ({filtrados.length} contacto{filtrados.length === 1 ? "" : "s"}) — Tráfico no cambia, solo se copia.
+            {tr(filtrados.length === 1 ? "Copia lo del día seleccionado (1 contacto) — Tráfico no cambia, solo se copia." : "Copia lo del día seleccionado ({n} contactos) — Tráfico no cambia, solo se copia.", { n: filtrados.length })}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            {copiado && <Badge color={COLORS.neonSuccess}>Copiado ✓ — pégalo en Sheets</Badge>}
-            <NeonButton small active onClick={exportarAGoogleSheets}>📋 Copiar para Google Sheets</NeonButton>
+            {copiado && <Badge color={COLORS.neonSuccess}>{tr("Copiado ✓ — pégalo en Sheets")}</Badge>}
+            <NeonButton small active onClick={exportarAGoogleSheets}>📋 {tr("Copiar para Google Sheets")}</NeonButton>
           </div>
         </div>
       </Card>
@@ -2000,17 +2009,17 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
           <CornerFrame color={prog >= CUOTA_DIARIA_ENTREVISTA ? COLORS.neonSuccess : COLORS.neonAmber} size={14} thickness={2} />
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
             <div>
-              <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, letterSpacing: 1 }}>CUOTA DE HOY — ENVIADOS A ENTREVISTA</div>
+              <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, letterSpacing: 1 }}>{tr("CUOTA DE HOY — ENVIADOS A ENTREVISTA")}</div>
               <div style={{ fontFamily: FONT_DISPLAY, fontSize: 24, color: prog >= CUOTA_DIARIA_ENTREVISTA ? COLORS.neonSuccess : COLORS.neonRed }}>{prog} / {CUOTA_DIARIA_ENTREVISTA}</div>
             </div>
-            {prog >= CUOTA_DIARIA_ENTREVISTA ? <Badge color={COLORS.neonSuccess}>Cumplida</Badge> : <Badge color={COLORS.neonAmber}>Faltan {CUOTA_DIARIA_ENTREVISTA - prog}</Badge>}
+            {prog >= CUOTA_DIARIA_ENTREVISTA ? <Badge color={COLORS.neonSuccess}>{tr("Cumplida")}</Badge> : <Badge color={COLORS.neonAmber}>{tr("Faltan {n}", { n: CUOTA_DIARIA_ENTREVISTA - prog })}</Badge>}
           </div>
-          <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 8, letterSpacing: 1 }}>AGREGAR CANDIDATO NUEVO</div>
+          <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 8, letterSpacing: 1 }}>{tr("AGREGAR CANDIDATO NUEVO")}</div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Nombre" style={{ flex: "1 1 140px", background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "9px 10px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 13, outline: "none" }} />
-            <input value={telefono} onChange={(e) => setTelefono(e.target.value)} placeholder="Teléfono" style={{ flex: "1 1 120px", background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "9px 10px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 13, outline: "none" }} />
-            <input value={pais} onChange={(e) => setPais(e.target.value)} placeholder="País" style={{ flex: "1 1 110px", background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "9px 10px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 13, outline: "none" }} />
-            <NeonButton onClick={agregarCandidato} active>Agregar</NeonButton>
+            <input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder={tr("Nombre")} style={{ flex: "1 1 140px", background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "9px 10px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 13, outline: "none" }} />
+            <input value={telefono} onChange={(e) => setTelefono(e.target.value)} placeholder={tr("Teléfono")} style={{ flex: "1 1 120px", background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "9px 10px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 13, outline: "none" }} />
+            <input value={pais} onChange={(e) => setPais(e.target.value)} placeholder={tr("País")} style={{ flex: "1 1 110px", background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "9px 10px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 13, outline: "none" }} />
+            <NeonButton onClick={agregarCandidato} active>{tr("Agregar")}</NeonButton>
           </div>
         </Card>
       )}
@@ -2019,25 +2028,25 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
         <CornerFrame color={COLORS.steel} size={12} thickness={2} />
         <input
           value={busqueda} onChange={(e) => { setBusqueda(e.target.value); setMostrarAnteriores(false); }}
-          placeholder="Buscar por nombre o teléfono..."
+          placeholder={tr("Buscar por nombre o teléfono...")}
           style={{ width: "100%", background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "9px 12px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 13, outline: "none", boxSizing: "border-box", marginBottom: 10 }}
         />
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-          <NeonButton small active={filtro === "todos"} onClick={() => { setFiltro("todos"); setMostrarAnteriores(false); }}>Todos</NeonButton>
-          <NeonButton small active={filtro === "pendientes"} onClick={() => { setFiltro("pendientes"); setMostrarAnteriores(false); }}>Pendientes por llamar</NeonButton>
-          <NeonButton small active={filtro === "no_contesto"} onClick={() => { setFiltro("no_contesto"); setMostrarAnteriores(false); }}>No contestó</NeonButton>
-          <NeonButton small active={filtro === "no_interesado"} onClick={() => { setFiltro("no_interesado"); setMostrarAnteriores(false); }}>No interesado</NeonButton>
-          <NeonButton small active={filtro === "desechados"} onClick={() => { setFiltro("desechados"); setMostrarAnteriores(false); }}>Desechados</NeonButton>
+          <NeonButton small active={filtro === "todos"} onClick={() => { setFiltro("todos"); setMostrarAnteriores(false); }}>{tr("Todos")}</NeonButton>
+          <NeonButton small active={filtro === "pendientes"} onClick={() => { setFiltro("pendientes"); setMostrarAnteriores(false); }}>{tr("Pendientes por llamar")}</NeonButton>
+          <NeonButton small active={filtro === "no_contesto"} onClick={() => { setFiltro("no_contesto"); setMostrarAnteriores(false); }}>{tr("No contestó")}</NeonButton>
+          <NeonButton small active={filtro === "no_interesado"} onClick={() => { setFiltro("no_interesado"); setMostrarAnteriores(false); }}>{tr("No interesado")}</NeonButton>
+          <NeonButton small active={filtro === "desechados"} onClick={() => { setFiltro("desechados"); setMostrarAnteriores(false); }}>{tr("Desechados")}</NeonButton>
           <select value={filtroPais} onChange={(e) => { setFiltroPais(e.target.value); setMostrarAnteriores(false); }}
             style={{ background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "7px 10px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 12, outline: "none" }}>
-            <option value="todos">Todos los países</option>
+            <option value="todos">{tr("Todos los países")}</option>
             {paisesDisponibles.map((p) => <option key={p} value={p}>{p}</option>)}
           </select>
           {esLider && (
             <select value={filtroAgenteTrafico} onChange={(e) => { setFiltroAgenteTrafico(e.target.value); setMostrarAnteriores(false); }}
               style={{ background: COLORS.bgBase, border: `1px solid ${COLORS.neonRed}`, borderRadius: 4, padding: "7px 10px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 12, outline: "none" }}>
-              <option value="todos">Todos los agentes</option>
-              <option value="mios">Solo los míos</option>
+              <option value="todos">{tr("Todos los agentes")}</option>
+              <option value="mios">{tr("Solo los míos")}</option>
               {agentesDisponibles.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
             </select>
           )}
@@ -2046,19 +2055,19 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
 
       {user.rol === "agente" && (
         <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
-          <NeonButton small active={!verTodos} onClick={() => { setVerTodos(false); setMostrarAnteriores(false); }}>Mis asignados</NeonButton>
-          <NeonButton small active={verTodos} onClick={() => { setVerTodos(true); setMostrarAnteriores(false); }}>Ver todos</NeonButton>
+          <NeonButton small active={!verTodos} onClick={() => { setVerTodos(false); setMostrarAnteriores(false); }}>{tr("Mis asignados")}</NeonButton>
+          <NeonButton small active={verTodos} onClick={() => { setVerTodos(true); setMostrarAnteriores(false); }}>{tr("Ver todos")}</NeonButton>
         </div>
       )}
 
       {filtrados.length === 0 && (
-        <Card><div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted, textAlign: "center", padding: "10px 0" }}>No hay contactos que coincidan.</div></Card>
+        <Card><div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted, textAlign: "center", padding: "10px 0" }}>{tr("No hay contactos que coincidan.")}</div></Card>
       )}
 
       {agregadosManualHoy.length > 0 && (
         <div style={{ marginBottom: 20 }}>
           <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonSuccess, marginBottom: 10, letterSpacing: 1 }}>
-            ✋ AGREGADOS POR TI HOY — ya están en Candidatos ({agregadosManualHoy.length})
+            ✋ {tr("AGREGADOS POR TI HOY — ya están en Candidatos")} ({agregadosManualHoy.length})
           </div>
           {agregadosManualHoy.map((c) => (
             <Card key={c.id} style={{ marginBottom: 12 }}>
@@ -2071,9 +2080,9 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
                   </div>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <Badge color={COLORS.neonSuccess}>✓ En Candidatos</Badge>
+                  <Badge color={COLORS.neonSuccess}>✓ {tr("En Candidatos")}</Badge>
                   {puedeDeshacerEnvio(c) && (
-                    <NeonButton small onClick={() => deshacerEnvio(c.id)} title="Disponible por 10 minutos desde el envío">↩ Deshacer envío</NeonButton>
+                    <NeonButton small onClick={() => deshacerEnvio(c.id)} title={tr("Disponible por 10 minutos desde el envío")}>↩ {tr("Deshacer envío")}</NeonButton>
                   )}
                 </div>
               </div>
@@ -2085,7 +2094,7 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
       {loteMasReciente && (
         <div style={{ marginBottom: 20 }}>
           <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonAmber, marginBottom: 10, letterSpacing: 1 }}>
-            🆕 RECIÉN ENVIADOS{gruposPorLote[loteMasReciente][0]?.loteHora ? ` — Actualización ${gruposPorLote[loteMasReciente][0].loteHora}` : ""} ({gruposPorLote[loteMasReciente].length})
+            🆕 {tr("RECIÉN ENVIADOS")}{gruposPorLote[loteMasReciente][0]?.loteHora ? ` — ${tr("Actualización")} ${gruposPorLote[loteMasReciente][0].loteHora}` : ""} ({gruposPorLote[loteMasReciente].length})
           </div>
           {gruposPorLote[loteMasReciente].map(renderTarjetaCandidato)}
         </div>
@@ -2094,12 +2103,12 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
       {lotesAnteriores.length > 0 && (
         <div style={{ marginBottom: 20 }}>
           <NeonButton small onClick={() => setMostrarAnteriores(!mostrarAnteriores)}>
-            {mostrarAnteriores ? "Ocultar enviados anteriormente" : `Ver enviados anteriormente (${totalAnteriores} más, este día)`}
+            {mostrarAnteriores ? tr("Ocultar enviados anteriormente") : tr("Ver enviados anteriormente ({n} más, este día)", { n: totalAnteriores })}
           </NeonButton>
           {mostrarAnteriores && lotesAnteriores.map((loteKey) => (
             <div key={loteKey} style={{ marginTop: 16 }}>
               <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 10, letterSpacing: 1 }}>
-                Actualización {gruposPorLote[loteKey][0]?.loteHora || ""} ({gruposPorLote[loteKey].length})
+                {tr("Actualización")} {gruposPorLote[loteKey][0]?.loteHora || ""} ({gruposPorLote[loteKey].length})
               </div>
               {gruposPorLote[loteKey].map(renderTarjetaCandidato)}
             </div>
@@ -2277,14 +2286,14 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
   if (!asistenciaHoy) {
     return (
       <div>
-        <SectionTitle>Importar contactos de Telegram</SectionTitle>
+        <SectionTitle>{tr("Importar contactos de Telegram")}</SectionTitle>
         <Card>
           <CornerFrame color={COLORS.neonRed} size={14} thickness={2} />
           <div style={{ fontFamily: FONT_BODY, fontSize: 14, color: COLORS.white, marginBottom: 6, fontWeight: 700 }}>
-            Falta llenar la asistencia de hoy
+            {tr("Falta llenar la asistencia de hoy")}
           </div>
           <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted }}>
-            Antes de repartir contactos, ve a la pestaña <span style={{ color: COLORS.neonRed }}>"Asistencia"</span> en el menú y marca quién llegó hoy. El reparto solo va a considerar a las personas presentes.
+            {tr("Antes de repartir contactos, ve a la pestaña \"Asistencia\" en el menú y marca quién llegó hoy. El reparto solo va a considerar a las personas presentes.")}
           </div>
         </Card>
       </div>
@@ -2294,11 +2303,11 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
   if (presentes.length === 0) {
     return (
       <div>
-        <SectionTitle>Importar contactos de Telegram</SectionTitle>
+        <SectionTitle>{tr("Importar contactos de Telegram")}</SectionTitle>
         <Card>
           <CornerFrame color={COLORS.neonRed} size={14} thickness={2} />
           <div style={{ fontFamily: FONT_BODY, fontSize: 14, color: COLORS.white, fontWeight: 700 }}>
-            Nadie fue marcado como presente hoy en Asistencia — no hay a quién repartir contactos.
+            {tr("Nadie fue marcado como presente hoy en Asistencia — no hay a quién repartir contactos.")}
           </div>
         </Card>
       </div>
@@ -2396,19 +2405,19 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
 
   return (
     <div>
-      <SectionTitle>Importar contactos de Telegram</SectionTitle>
+      <SectionTitle>{tr("Importar contactos de Telegram")}</SectionTitle>
 
       {ultimoContacto && (
         <Card style={{ marginBottom: 16, borderColor: COLORS.neonBlue }}>
           <CornerFrame color={COLORS.neonBlue} size={12} thickness={2} />
           <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonBlue, marginBottom: 4, letterSpacing: 1 }}>
-            📍 ÚLTIMO CONTACTO IMPORTADO — busca este nombre en Telegram para saber desde dónde seguir
+            📍 {tr("ÚLTIMO CONTACTO IMPORTADO — busca este nombre en Telegram para saber desde dónde seguir")}
           </div>
           <div style={{ fontFamily: FONT_BODY, fontSize: 15, color: COLORS.white, fontWeight: 700 }}>
             {ultimoContacto.nombre} <span style={{ color: COLORS.textMuted, fontWeight: 400, fontSize: 12 }}>· {ultimoContacto.telefono}</span>
           </div>
           <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, marginTop: 2 }}>
-            Tanda de las {ultimoContacto.loteHora || "?"}, {ultimoContacto.fecha}
+            {tr("Tanda de las {hora}, {fecha}", { hora: ultimoContacto.loteHora || "?", fecha: ultimoContacto.fecha })}
           </div>
         </Card>
       )}
@@ -2418,9 +2427,9 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
           <CornerFrame color={COLORS.neonRed} size={12} thickness={2} />
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
             <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted }}>
-              Última importación: {ultimaImportacion.ids.length} contacto(s), hace un momento.
+              {tr("Última importación: {n} contacto(s), hace un momento.", { n: ultimaImportacion.ids.length })}
             </div>
-            <NeonButton small onClick={onDeshacerImportacion}>Deshacer última importación</NeonButton>
+            <NeonButton small onClick={onDeshacerImportacion}>{tr("Deshacer última importación")}</NeonButton>
           </div>
         </Card>
       )}
@@ -2429,19 +2438,19 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
           <div>
             <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonSuccess, marginBottom: 4, letterSpacing: 1 }}>
-              PRESENTES HOY ({presentes.length}/{ORDEN_ASIGNACION.length})
+              {tr("PRESENTES HOY")} ({presentes.length}/{ORDEN_ASIGNACION.length})
             </div>
             <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.white }}>
               {presentes.map((id) => nombreDe(id)).join(", ")}
             </div>
           </div>
-          <NeonButton small onClick={() => { if (window.confirm("¿Reiniciar el orden de reparto? El siguiente turno vuelve a empezar en el primer agente. Esto NO borra candidatos ni nada más.")) onUpdatePuntero(0); }}>
-            Reiniciar orden de reparto
+          <NeonButton small onClick={() => { if (window.confirm(tr("¿Reiniciar el orden de reparto? El siguiente turno vuelve a empezar en el primer agente. Esto NO borra candidatos ni nada más."))) onUpdatePuntero(0); }}>
+            {tr("Reiniciar orden de reparto")}
           </NeonButton>
         </div>
         <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
           <label htmlFor="elegir-siguiente" style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, letterSpacing: 1 }}>
-            ELEGIR QUIÉN RECIBE EL PRÓXIMO CONTACTO:
+            {tr("ELEGIR QUIÉN RECIBE EL PRÓXIMO CONTACTO:")}
           </label>
           <select
             id="elegir-siguiente"
@@ -2459,16 +2468,16 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
           </select>
           <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted }}>
             {borradores && borradores.length > 0
-              ? "Guarda primero los contactos analizados (o quítalos) para poder cambiar el turno."
-              : "Después de esa persona, el reparto sigue el orden normal."}
+              ? tr("Guarda primero los contactos analizados (o quítalos) para poder cambiar el turno.")
+              : tr("Después de esa persona, el reparto sigue el orden normal.")}
           </div>
         </div>
       </Card>
       <Card style={{ marginBottom: 16 }}>
         <CornerFrame color={COLORS.steel} size={14} thickness={2} />
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
-          <NeonButton small active={modo === "telegram"} disabled={!!(borradores && borradores.length)} onClick={() => { setModo("telegram"); setAvisoTabla(""); }}>Mensajes de Telegram</NeonButton>
-          <NeonButton small active={modo === "tabla"} disabled={!!(borradores && borradores.length)} onClick={() => { setModo("tabla"); setAvisoTabla(""); }}>Tabla de la hoja de Tráfico</NeonButton>
+          <NeonButton small active={modo === "telegram"} disabled={!!(borradores && borradores.length)} onClick={() => { setModo("telegram"); setAvisoTabla(""); }}>{tr("Mensajes de Telegram")}</NeonButton>
+          <NeonButton small active={modo === "tabla"} disabled={!!(borradores && borradores.length)} onClick={() => { setModo("tabla"); setAvisoTabla(""); }}>{tr("Tabla de la hoja de Tráfico")}</NeonButton>
           {modo === "tabla" && (
             <select value={fuente} onChange={(e) => setFuente(e.target.value)}
               style={{ background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "6px 10px", color: COLORS.white, fontSize: 12, fontFamily: FONT_BODY, outline: "none" }}>
@@ -2479,8 +2488,8 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
         </div>
         <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 10, letterSpacing: 1 }}>
           {modo === "tabla"
-            ? "COPIA LAS FILAS DE LA HOJA (INCLUYE LA FILA DE TÍTULOS) Y PÉGALAS AQUÍ"
-            : "PEGA AQUÍ TODOS LOS MENSAJES DEL GRUPO (separados por un espacio en blanco entre cada uno)"}
+            ? tr("COPIA LAS FILAS DE LA HOJA (INCLUYE LA FILA DE TÍTULOS) Y PÉGALAS AQUÍ")
+            : tr("PEGA AQUÍ TODOS LOS MENSAJES DEL GRUPO (separados por un espacio en blanco entre cada uno)")}
         </div>
         <textarea
           value={texto}
@@ -2489,14 +2498,14 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
           rows={10}
           style={{ width: "100%", background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "12px", color: COLORS.white, fontSize: 13, outline: "none", boxSizing: "border-box", fontFamily: FONT_MONO, resize: "vertical", marginBottom: 12 }}
         />
-        {avisoTabla && <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonAmber, marginBottom: 12 }}>{avisoTabla}</div>}
+        {avisoTabla && <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonAmber, marginBottom: 12 }}>{tr(avisoTabla)}</div>}
         <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, marginBottom: 12, display: modo === "tabla" ? "none" : "block" }}>
-          Nota: esto solo procesa mensajes de texto. Los que llegan como foto/imagen no se pueden leer automáticamente aquí — pásalos manualmente o súbelos como imagen en el chat con Claude para que los transcriba.
+          {tr("Nota: esto solo procesa mensajes de texto. Los que llegan como foto/imagen no se pueden leer automáticamente aquí — pásalos manualmente o súbelos como imagen en el chat con Claude para que los transcriba.")}
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <NeonButton active onClick={analizar} disabled={!texto.trim()}>{modo === "tabla" ? "Analizar tabla" : "Analizar mensajes"}</NeonButton>
+          <NeonButton active onClick={analizar} disabled={!texto.trim()}>{tr(modo === "tabla" ? "Analizar tabla" : "Analizar mensajes")}</NeonButton>
           <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted }}>
-            Próximo contacto para: <span style={{ color: COLORS.neonRed }}>{nombreDe(calcularSiguientesAsignaciones(1, puntero, asistenciaHoy, ORDEN_ASIGNACION).asignaciones[0])}</span>
+            {tr("Próximo contacto para:")} <span style={{ color: COLORS.neonRed }}>{nombreDe(calcularSiguientesAsignaciones(1, puntero, asistenciaHoy, ORDEN_ASIGNACION).asignaciones[0])}</span>
           </div>
         </div>
       </Card>
@@ -2506,53 +2515,53 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
           <CornerFrame color={COLORS.neonRed} size={14} thickness={2} />
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
             <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, letterSpacing: 1 }}>
-              {borradores.length} CONTACTO(S) DETECTADO(S) — REVISA Y CORRIGE ANTES DE CONFIRMAR
+              {tr("{n} CONTACTO(S) DETECTADO(S) — REVISA Y CORRIGE ANTES DE CONFIRMAR", { n: borradores.length })}
             </div>
-            {borradores.length > 0 && <NeonButton active onClick={confirmarImportacion}>Confirmar e importar todos</NeonButton>}
+            {borradores.length > 0 && <NeonButton active onClick={confirmarImportacion}>{tr("Confirmar e importar todos")}</NeonButton>}
           </div>
           {omitidos.length > 0 && (
             <div style={{ border: `1px solid ${COLORS.neonAmber}`, borderRadius: 4, padding: 10, marginBottom: 12 }}>
               <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonAmber, marginBottom: 6, letterSpacing: 1 }}>
-                {omitidos.length} NO SE AGREGAN — REVÍSALOS Y PÁSALOS A MANO SI HACE FALTA
+                {tr("{n} NO SE AGREGAN — REVÍSALOS Y PÁSALOS A MANO SI HACE FALTA", { n: omitidos.length })}
               </div>
               {omitidos.map((o, i) => (
                 <div key={i} style={{ fontFamily: FONT_BODY, fontSize: 12, color: COLORS.white, marginBottom: 4 }}>
-                  {o.resumen || "(mensaje vacío)"} <span style={{ color: COLORS.textMuted }}>— {o.motivo}</span>
+                  {o.resumen || tr("(mensaje vacío)")} <span style={{ color: COLORS.textMuted }}>— {tr(o.motivo)}</span>
                 </div>
               ))}
             </div>
           )}
           {borradores.length === 0 && (
             <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.textMuted }}>
-              No se detectó ningún contacto con teléfono en el texto pegado. Revisa el formato e intenta de nuevo.
+              {tr("No se detectó ningún contacto con teléfono en el texto pegado. Revisa el formato e intenta de nuevo.")}
             </div>
           )}
           {borradores.map((b) => (
             <div key={b.key} style={{ border: `1px solid ${b.revisar && (!b.nombre || b.nombre === "Sin nombre") ? COLORS.neonAmber : COLORS.border}`, borderRadius: 4, padding: 12, marginBottom: 10 }}>
               {b.revisar && (!b.nombre || b.nombre === "Sin nombre") && (
-                <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonAmber, marginBottom: 8 }}>{b.revisar}</div>
+                <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonAmber, marginBottom: 8 }}>{tr(b.revisar)}</div>
               )}
               <div style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
-                <input value={b.nombre} onChange={(e) => actualizarBorrador(b.key, "nombre", e.target.value)} placeholder="Nombre"
+                <input value={b.nombre} onChange={(e) => actualizarBorrador(b.key, "nombre", e.target.value)} placeholder={tr("Nombre")}
                   style={{ flex: "1 1 160px", background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "8px 10px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 13, outline: "none" }} />
-                <input value={b.telefono} onChange={(e) => actualizarBorrador(b.key, "telefono", e.target.value)} placeholder="Teléfono"
+                <input value={b.telefono} onChange={(e) => actualizarBorrador(b.key, "telefono", e.target.value)} placeholder={tr("Teléfono")}
                   style={{ flex: "1 1 140px", background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "8px 10px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 13, outline: "none" }} />
-                <input value={b.pais} onChange={(e) => actualizarBorrador(b.key, "pais", e.target.value)} placeholder="País"
+                <input value={b.pais} onChange={(e) => actualizarBorrador(b.key, "pais", e.target.value)} placeholder={tr("País")}
                   style={{ flex: "1 1 100px", background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "8px 10px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 13, outline: "none" }} />
-                <input value={b.idiomas} onChange={(e) => actualizarBorrador(b.key, "idiomas", e.target.value)} placeholder="Idiomas"
+                <input value={b.idiomas} onChange={(e) => actualizarBorrador(b.key, "idiomas", e.target.value)} placeholder={tr("Idiomas")}
                   style={{ flex: "1 1 140px", background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "8px 10px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 13, outline: "none" }} />
-                <input value={b.experiencia} onChange={(e) => actualizarBorrador(b.key, "experiencia", e.target.value)} placeholder="Experiencia"
+                <input value={b.experiencia} onChange={(e) => actualizarBorrador(b.key, "experiencia", e.target.value)} placeholder={tr("Experiencia")}
                   style={{ flex: "1 1 100px", background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "8px 10px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 13, outline: "none" }} />
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted }}>ASIGNADO A</span>
+                  <span style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted }}>{tr("ASIGNADO A")}</span>
                   <select value={b.agenteId} onChange={(e) => actualizarBorrador(b.key, "agenteId", e.target.value)}
                     style={{ background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "6px 8px", color: COLORS.neonRed, fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, outline: "none" }}>
                     {presentes.map((id) => <option key={id} value={id}>{nombreDe(id)}</option>)}
                   </select>
                 </div>
-                <button onClick={() => quitarBorrador(b.key)} style={{ background: "none", border: "none", color: COLORS.textMuted, fontFamily: FONT_MONO, fontSize: 11, cursor: "pointer", textDecoration: "underline" }}>Quitar</button>
+                <button onClick={() => quitarBorrador(b.key)} style={{ background: "none", border: "none", color: COLORS.textMuted, fontFamily: FONT_MONO, fontSize: 11, cursor: "pointer", textDecoration: "underline" }}>{tr("Quitar")}</button>
               </div>
             </div>
           ))}
@@ -2821,7 +2830,7 @@ function ComentariosYDocumentos({ user, candidato, onActualizar }) {
         background: "none", border: "none", color: COLORS.neonBlue, fontFamily: FONT_MONO, fontSize: 11,
         cursor: "pointer", letterSpacing: 0.5, padding: 0,
       }}>
-        {abierto ? "▾" : "▸"} Comentarios ({comentarios.length}) y documentos ({documentos.length})
+        {abierto ? "▾" : "▸"} {tr("Comentarios ({c}) y documentos ({d})", { c: comentarios.length, d: documentos.length })}
       </button>
 
       {abierto && (
@@ -2840,7 +2849,7 @@ function ComentariosYDocumentos({ user, candidato, onActualizar }) {
             display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 12px", border: `1px solid ${COLORS.steel}`,
             borderRadius: 4, color: COLORS.textMuted, cursor: "pointer", fontFamily: FONT_MONO, fontSize: 11, marginBottom: 12,
           }}>
-            📎 Adjuntar documento
+            📎 {tr("Adjuntar documento")}
             <input type="file" onChange={onArchivoSeleccionado} style={{ display: "none" }} />
           </label>
           {errorArchivo && <div style={{ color: COLORS.neonRed, fontSize: 11, marginBottom: 8, fontFamily: FONT_MONO }}>{errorArchivo}</div>}
@@ -2849,7 +2858,7 @@ function ComentariosYDocumentos({ user, candidato, onActualizar }) {
             <div key={cm.id} style={{ marginBottom: 8 }}>
               <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
                 <span style={{ fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, color: cm.autorRol === "lider" ? COLORS.neonRed : COLORS.neonBlue, textTransform: "uppercase" }}>{cm.autorNombre}</span>
-                <span style={{ fontFamily: FONT_MONO, fontSize: 9, color: COLORS.textMuted }}>{new Date(cm.ts).toLocaleString("es-CO", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
+                <span style={{ fontFamily: FONT_MONO, fontSize: 9, color: COLORS.textMuted }}>{new Date(cm.ts).toLocaleString(localeFechas(), { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
               </div>
               <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.white }}>{cm.texto}</div>
             </div>
@@ -2858,10 +2867,10 @@ function ComentariosYDocumentos({ user, candidato, onActualizar }) {
           <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
             <input
               value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={(e) => e.key === "Enter" && enviarComentario()}
-              placeholder="Escribe un comentario..."
+              placeholder={tr("Escribe un comentario...")}
               style={{ flex: 1, background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "8px 10px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 13, outline: "none" }}
             />
-            <NeonButton small active onClick={enviarComentario}>Enviar</NeonButton>
+            <NeonButton small active onClick={enviarComentario}>{tr("Enviar")}</NeonButton>
           </div>
         </div>
       )}
@@ -2882,38 +2891,38 @@ function HoyView({ user, candidatos, usuarios, puntero, asistenciaHoy, onIr }) {
   const texto = { fontFamily: FONT_BODY, fontSize: 14, color: COLORS.white, fontWeight: 600 };
   const sub = { fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted };
   const MAX = 8;
-  const fechaLarga = new Date().toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" });
+  const fechaLarga = new Date().toLocaleDateString(localeFechas(), { weekday: "long", day: "numeric", month: "long" });
   const fechaHoy = fechaLarga.charAt(0).toUpperCase() + fechaLarga.slice(1);
 
   let proximoTexto;
-  if (!r.hayAsistencia) proximoTexto = r.esLider ? "Primero guarda la asistencia de hoy." : "El líder aún no pasa la asistencia de hoy.";
-  else if (!r.proximo) proximoTexto = "Nadie está presente hoy para recibir contactos.";
-  else if (r.proximo === user.id) proximoTexto = "Te toca a ti.";
+  if (!r.hayAsistencia) proximoTexto = tr(r.esLider ? "Primero guarda la asistencia de hoy." : "El líder aún no pasa la asistencia de hoy.");
+  else if (!r.proximo) proximoTexto = tr("Nadie está presente hoy para recibir contactos.");
+  else if (r.proximo === user.id) proximoTexto = tr("Te toca a ti.");
   else proximoTexto = nombreDe(r.proximo);
 
   return (
     <div>
-      <SectionTitle>Hoy</SectionTitle>
+      <SectionTitle>{tr("Hoy")}</SectionTitle>
       <div style={{ ...sub, marginTop: -10, marginBottom: 18 }}>{fechaHoy}</div>
 
       <Card style={{ marginBottom: 14 }}>
         <CornerFrame color={r.proximo ? COLORS.neonSuccess : COLORS.neonAmber} size={14} thickness={2} />
-        <div style={titulo}>PRÓXIMO CONTACTO PARA</div>
+        <div style={titulo}>{tr("PRÓXIMO CONTACTO PARA")}</div>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <div style={{ fontFamily: FONT_DISPLAY, fontSize: 26, color: r.proximo ? COLORS.white : COLORS.neonAmber }}>{proximoTexto}</div>
           {r.esLider && (r.hayAsistencia
-            ? <NeonButton small active onClick={() => onIr("importar")}>Importar contactos →</NeonButton>
-            : <NeonButton small active onClick={() => onIr("asistencia")}>Pasar asistencia →</NeonButton>)}
+            ? <NeonButton small active onClick={() => onIr("importar")}>{tr("Importar contactos →")}</NeonButton>
+            : <NeonButton small active onClick={() => onIr("asistencia")}>{tr("Pasar asistencia →")}</NeonButton>)}
         </div>
       </Card>
 
       <Card style={{ marginBottom: 14 }}>
         <CornerFrame color={r.porLlamar.length ? COLORS.neonAmber : COLORS.neonSuccess} size={14} thickness={2} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 6 }}>
-          <div style={{ ...titulo, marginBottom: 0 }}>POR LLAMAR HOY</div>
-          <Badge color={r.porLlamar.length ? COLORS.neonAmber : COLORS.neonSuccess}>{r.porLlamar.length ? `Faltan ${r.porLlamar.length}` : "Al día"}</Badge>
+          <div style={{ ...titulo, marginBottom: 0 }}>{tr("POR LLAMAR HOY")}</div>
+          <Badge color={r.porLlamar.length ? COLORS.neonAmber : COLORS.neonSuccess}>{r.porLlamar.length ? tr("Faltan {n}", { n: r.porLlamar.length }) : tr("Al día")}</Badge>
         </div>
-        {r.porLlamar.length === 0 && <div style={sub}>No hay contactos de hoy sin llamar.</div>}
+        {r.porLlamar.length === 0 && <div style={sub}>{tr("No hay contactos de hoy sin llamar.")}</div>}
         {r.porLlamar.slice(0, MAX).map((c) => (
           <div key={c.id} style={fila}>
             <div>
@@ -2922,35 +2931,35 @@ function HoyView({ user, candidatos, usuarios, puntero, asistenciaHoy, onIr }) {
             </div>
           </div>
         ))}
-        {r.porLlamar.length > MAX && <div style={{ ...sub, paddingTop: 8 }}>y {r.porLlamar.length - MAX} más</div>}
+        {r.porLlamar.length > MAX && <div style={{ ...sub, paddingTop: 8 }}>{tr("y {n} más", { n: r.porLlamar.length - MAX })}</div>}
         {r.porLlamar.length > 0 && (
-          <div style={{ marginTop: 12 }}><NeonButton small active onClick={() => onIr("trafico", "pendientes")}>Llamar ahora →</NeonButton></div>
+          <div style={{ marginTop: 12 }}><NeonButton small active onClick={() => onIr("trafico", "pendientes")}>{tr("Llamar ahora →")}</NeonButton></div>
         )}
       </Card>
 
       <Card>
         <CornerFrame color={vencidas ? COLORS.neonRed : enAtencion ? COLORS.neonAmber : COLORS.neonSuccess} size={14} thickness={2} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 6 }}>
-          <div style={{ ...titulo, marginBottom: 0 }}>EXCLUSIVIDAD</div>
+          <div style={{ ...titulo, marginBottom: 0 }}>{tr("EXCLUSIVIDAD")}</div>
           <div style={{ display: "flex", gap: 6 }}>
-            {vencidas > 0 && <Badge color={COLORS.neonRed}>{vencidas === 1 ? "1 vencida" : `${vencidas} vencidas`}</Badge>}
-            {enAtencion > 0 && <Badge color={COLORS.neonAmber}>{enAtencion} en atención</Badge>}
-            {r.alertas.length === 0 && <Badge color={COLORS.neonSuccess}>Todo en tiempo</Badge>}
+            {vencidas > 0 && <Badge color={COLORS.neonRed}>{vencidas === 1 ? tr("1 vencida") : tr("{n} vencidas", { n: vencidas })}</Badge>}
+            {enAtencion > 0 && <Badge color={COLORS.neonAmber}>{tr("{n} en atención", { n: enAtencion })}</Badge>}
+            {r.alertas.length === 0 && <Badge color={COLORS.neonSuccess}>{tr("Todo en tiempo")}</Badge>}
           </div>
         </div>
-        {r.alertas.length === 0 && <div style={sub}>Ningún candidato está cerca de perder la exclusividad.</div>}
+        {r.alertas.length === 0 && <div style={sub}>{tr("Ningún candidato está cerca de perder la exclusividad.")}</div>}
         {r.alertas.slice(0, MAX).map(({ c, alerta }) => (
           <div key={c.id} style={fila}>
             <div>
               <div style={texto}>{c.nombre}</div>
               {r.esLider && <div style={sub}>{nombreDe(c.agenteId)}</div>}
             </div>
-            <Badge color={alerta.nivel === "vencido" ? COLORS.neonRed : COLORS.neonAmber}>{alerta.texto}</Badge>
+            <Badge color={alerta.nivel === "vencido" ? COLORS.neonRed : COLORS.neonAmber}>{tr(alerta.texto)}</Badge>
           </div>
         ))}
-        {r.alertas.length > MAX && <div style={{ ...sub, paddingTop: 8 }}>y {r.alertas.length - MAX} más</div>}
+        {r.alertas.length > MAX && <div style={{ ...sub, paddingTop: 8 }}>{tr("y {n} más", { n: r.alertas.length - MAX })}</div>}
         {r.alertas.length > 0 && (
-          <div style={{ marginTop: 12 }}><NeonButton small active onClick={() => onIr("candidatos", "alerta")}>{r.esLider ? "Revisar entrevistas →" : "Ver mis candidatos →"}</NeonButton></div>
+          <div style={{ marginTop: 12 }}><NeonButton small active onClick={() => onIr("candidatos", "alerta")}>{tr(r.esLider ? "Revisar entrevistas →" : "Ver mis candidatos →")}</NeonButton></div>
         )}
       </Card>
     </div>
@@ -3019,7 +3028,7 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
   // Saca al candidato del pipeline de Candidatos (ej. no pasó documentos, no siguió, etc.)
   // No lo borra de la app — solo lo regresa a Tráfico, reseteando su avance en el proceso.
   const sacarDeCandidatos = (c) => {
-    if (!window.confirm(`¿Sacar a ${c.nombre} de Candidatos? Vuelve a Tráfico, no se borra del todo.`)) return;
+    if (!window.confirm(tr("¿Sacar a {nombre} de Candidatos? Vuelve a Tráfico, no se borra del todo.", { nombre: c.nombre }))) return;
     onUpdate(candidatos.map((x) => (x.id === c.id ? {
       ...x, enviadoEntrevista: false, entrevistaAprobada: false, documentosAprobados: false,
       poligrafoAprobado: false, enviadoAAgente: false, fechaInicio: null,
@@ -3029,27 +3038,27 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
 
   return (
     <div>
-      <SectionTitle>Candidatos</SectionTitle>
+      <SectionTitle>{tr("Candidatos")}</SectionTitle>
 
       <Card style={{ marginBottom: 14 }}>
         <CornerFrame color={COLORS.steel} size={12} thickness={2} />
         <input
           value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
-          placeholder="Buscar por nombre..."
+          placeholder={tr("Buscar por nombre...")}
           style={{ width: "100%", background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "9px 12px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 13, outline: "none", boxSizing: "border-box", marginBottom: 10 }}
         />
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-          <NeonButton small active={filtroEtapa === "todos"} onClick={() => setFiltroEtapa("todos")}>Todas las etapas</NeonButton>
+          <NeonButton small active={filtroEtapa === "todos"} onClick={() => setFiltroEtapa("todos")}>{tr("Todas las etapas")}</NeonButton>
           {ETAPAS_PIPELINE.map((e) => (
-            <NeonButton key={e.id} small active={filtroEtapa === e.id} onClick={() => setFiltroEtapa(e.id)}>{e.label}</NeonButton>
+            <NeonButton key={e.id} small active={filtroEtapa === e.id} onClick={() => setFiltroEtapa(e.id)}>{tr(e.label)}</NeonButton>
           ))}
           <NeonButton small active={filtroEtapa === "alerta"} onClick={() => setFiltroEtapa("alerta")}>
-            ⚠ Exclusividad: atención o vencida ({base.filter((c) => { const a = alertaExclusividad(c); return a && a.nivel !== "ok"; }).length})
+            ⚠ {tr("Exclusividad: atención o vencida")} ({base.filter((c) => { const a = alertaExclusividad(c); return a && a.nivel !== "ok"; }).length})
           </NeonButton>
           {user.rol === "lider" && (
             <select value={filtroAgente} onChange={(e) => setFiltroAgente(e.target.value)}
               style={{ background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "7px 10px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 12, outline: "none" }}>
-              <option value="todos">Todos los agentes</option>
+              <option value="todos">{tr("Todos los agentes")}</option>
               {agentes.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
             </select>
           )}
@@ -3057,19 +3066,19 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
       </Card>
 
       {filtrados.length === 0 && (
-        <Card><div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted, textAlign: "center", padding: "10px 0" }}>No hay candidatos en esta etapa todavía.</div></Card>
+        <Card><div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted, textAlign: "center", padding: "10px 0" }}>{tr("No hay candidatos en esta etapa todavía.")}</div></Card>
       )}
 
       {filtrados.length > 0 && (
         <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
           <NeonButton small active={todoAbierto} onClick={() => { setTodoAbierto(!todoAbierto); setAbiertos({}); }}>
-            {todoAbierto ? "Ver solo lo principal" : "Ver todo el detalle"}
+            {tr(todoAbierto ? "Ver solo lo principal" : "Ver todo el detalle")}
           </NeonButton>
         </div>
       )}
       {filtrados.length > 0 && !isMobile && (
         <div style={{ display: "grid", gridTemplateColumns: COLUMNAS_CANDIDATOS, gap: 12, padding: "0 21px 6px", fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, letterSpacing: 1 }}>
-          <span>NOMBRE</span><span>PROYECTO</span><span>VACANTE</span><span>ETAPA</span><span>PRÓXIMA FECHA</span><span />
+          <span>{tr("NOMBRE")}</span><span>{tr("PROYECTO")}</span><span>{tr("VACANTE")}</span><span>{tr("ETAPA")}</span><span>{tr("PRÓXIMA FECHA")}</span><span />
         </div>
       )}
 
@@ -3098,69 +3107,69 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
               : { display: "grid", gridTemplateColumns: COLUMNAS_CANDIDATOS, gap: 12, alignItems: "center" }}>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: 15, color: COLORS.white, fontWeight: 700, fontFamily: FONT_BODY }}>{c.nombre}</div>
-                {user.rol === "lider" && <div style={{ fontSize: 11, color: COLORS.textMuted, fontFamily: FONT_MONO }}>Agente: {nombreDe(c.agenteId)}</div>}
+                {user.rol === "lider" && <div style={{ fontSize: 11, color: COLORS.textMuted, fontFamily: FONT_MONO }}>{tr("Agente")}: {nombreDe(c.agenteId)}</div>}
               </div>
-              <CeldaCandidato etiqueta="Proyecto" movil={isMobile}>{c.bonoProyecto || "—"}</CeldaCandidato>
-              <CeldaCandidato etiqueta="Vacante" movil={isMobile}>{c.bonoVacante || "—"}</CeldaCandidato>
-              <div><Badge color={ETAPAS_PIPELINE.find((e) => e.id === etapa)?.color}>{ETAPAS_PIPELINE.find((e) => e.id === etapa)?.label}</Badge></div>
-              <CeldaCandidato etiqueta="Próxima fecha" movil={isMobile}>
-                {proxima ? `${proxima.texto}: ${fechaCorta(proxima.fecha)}` : "—"}
-                {alerta && alerta.nivel !== "ok" && <div style={{ marginTop: 4 }}><Badge color={colorAlerta}>{alerta.texto}</Badge></div>}
+              <CeldaCandidato etiqueta={tr("Proyecto")} movil={isMobile}>{c.bonoProyecto || "—"}</CeldaCandidato>
+              <CeldaCandidato etiqueta={tr("Vacante")} movil={isMobile}>{c.bonoVacante || "—"}</CeldaCandidato>
+              <div><Badge color={ETAPAS_PIPELINE.find((e) => e.id === etapa)?.color}>{tr(ETAPAS_PIPELINE.find((e) => e.id === etapa)?.label)}</Badge></div>
+              <CeldaCandidato etiqueta={tr("Próxima fecha")} movil={isMobile}>
+                {proxima ? `${tr(proxima.texto)}: ${fechaCorta(proxima.fecha)}` : "—"}
+                {alerta && alerta.nivel !== "ok" && <div style={{ marginTop: 4 }}><Badge color={colorAlerta}>{tr(alerta.texto)}</Badge></div>}
               </CeldaCandidato>
               <div style={{ textAlign: isMobile ? "left" : "right" }}>
                 <button onClick={() => alternarAbierto(c.id)} style={{ background: "none", border: `1px solid ${COLORS.steel}`, borderRadius: 4, color: COLORS.white, fontFamily: FONT_MONO, fontSize: 11, padding: "5px 10px", cursor: "pointer", whiteSpace: "nowrap" }}>
-                  {abierto ? "Ver menos ▴" : "Ver más ▾"}
+                  {tr(abierto ? "Ver menos ▴" : "Ver más ▾")}
                 </button>
               </div>
             </div>
             {abierto && (<div style={{ marginTop: 12, paddingTop: 10, borderTop: `1px solid ${COLORS.border}55` }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
               <div style={{ fontSize: 12, color: COLORS.textMuted, fontFamily: FONT_MONO }}>
-                {c.telefono} · Agente: {nombreDe(c.agenteId)}
+                {c.telefono} · {tr("Agente")}: {nombreDe(c.agenteId)}
               </div>
               {user.rol === "lider" && (
-                <button onClick={() => sacarDeCandidatos(c)} title="Sacar de Candidatos (no pasó, no siguió, etc.)" style={{ background: "none", border: "none", color: COLORS.textMuted, fontFamily: FONT_MONO, fontSize: 11, cursor: "pointer" }}>🗑 Sacar de Candidatos</button>
+                <button onClick={() => sacarDeCandidatos(c)} title={tr("Sacar de Candidatos (no pasó, no siguió, etc.)")} style={{ background: "none", border: "none", color: COLORS.textMuted, fontFamily: FONT_MONO, fontSize: 11, cursor: "pointer" }}>🗑 {tr("Sacar de Candidatos")}</button>
               )}
             </div>
 
             {hitos.length > 0 && (
               <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 8, display: "flex", flexWrap: "wrap", gap: "4px 12px" }}>
-                {hitos.map(([label, f]) => <span key={label}>{label}: <span style={{ color: COLORS.white }}>{fechaCorta(f)}</span></span>)}
+                {hitos.map(([label, f]) => <span key={label}>{tr(label)}: <span style={{ color: COLORS.white }}>{fechaCorta(f)}</span></span>)}
               </div>
             )}
             {user.rol === "lider" ? (
               <div style={{ display: "flex", gap: 16, flexWrap: "wrap", paddingTop: 8, borderTop: `1px solid ${COLORS.border}55` }}>
                 <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, color: c.entrevistaAprobada ? COLORS.neonSuccess : COLORS.textMuted, textTransform: "uppercase" }}>
                   <input type="checkbox" checked={!!c.entrevistaAprobada} onChange={(e) => marcarEntrevista(c, e.target.checked)} style={{ accentColor: COLORS.neonSuccess, width: 16, height: 16, cursor: "pointer" }} />
-                  Entrevista aprobada
+                  {tr("Entrevista aprobada")}
                 </label>
                 <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: c.entrevistaAprobada ? "pointer" : "not-allowed", fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, color: c.documentosAprobados ? COLORS.neonSuccess : COLORS.textMuted, textTransform: "uppercase", opacity: c.entrevistaAprobada ? 1 : 0.4 }}>
                   <input type="checkbox" disabled={!c.entrevistaAprobada} checked={!!c.documentosAprobados} onChange={(e) => marcarDocumentos(c, e.target.checked)} style={{ accentColor: COLORS.neonSuccess, width: 16, height: 16, cursor: "pointer" }} />
-                  Documentos aprobados
+                  {tr("Documentos aprobados")}
                 </label>
                 <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: c.documentosAprobados ? "pointer" : "not-allowed", fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, color: c.poligrafoAprobado ? COLORS.neonAmber : COLORS.textMuted, textTransform: "uppercase", opacity: c.documentosAprobados ? 1 : 0.4 }}>
                   <input type="checkbox" disabled={!c.documentosAprobados} checked={!!c.poligrafoAprobado} onChange={(e) => marcarPoligrafo(c, e.target.checked)} style={{ accentColor: COLORS.neonAmber, width: 16, height: 16, cursor: "pointer" }} />
-                  Polígrafo aprobado
+                  {tr("Polígrafo aprobado")}
                 </label>
                 {c.documentosAprobados && !c.poligrafoAprobado && (
                   <label style={{ display: "flex", alignItems: "center", gap: 6, fontFamily: FONT_BODY, fontSize: 12, color: COLORS.textMuted }}>
-                    Cita de polígrafo
+                    {tr("Cita de polígrafo")}
                     <input type="datetime-local" value={c.fechaPoligrafo || ""} onChange={(e) => setFechaPoligrafo(c, e.target.value)}
                       style={{ background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "5px 8px", color: COLORS.white, fontFamily: FONT_MONO, fontSize: 12, outline: "none" }} />
                   </label>
                 )}
 
                 {listo && !c.enviadoAAgente && (
-                  <NeonButton small active onClick={() => enviarAAgente(c)}>Enviar a {nombreDe(c.agenteId)}</NeonButton>
+                  <NeonButton small active onClick={() => enviarAAgente(c)}>{tr("Enviar a {nombre}", { nombre: nombreDe(c.agenteId) })}</NeonButton>
                 )}
-                {c.enviadoAAgente && <Badge color={COLORS.neonSuccess}>Enviado a {nombreDe(c.agenteId)}</Badge>}
+                {c.enviadoAAgente && <Badge color={COLORS.neonSuccess}>{tr("Enviado a {nombre}", { nombre: nombreDe(c.agenteId) })}</Badge>}
               </div>
             ) : (
               <div style={{ paddingTop: 8, borderTop: `1px solid ${COLORS.border}55` }}>
                 {c.enviadoAAgente ? (
                   <div>
                     <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonAmber, marginBottom: 8, letterSpacing: 0.5 }}>
-                      LISTO PARA EMPEZAR — define la fecha y hora de inicio
+                      {tr("LISTO PARA EMPEZAR — define la fecha y hora de inicio")}
                     </div>
                     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                       <input
@@ -3169,14 +3178,14 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
                         onChange={(e) => setFechaInicio(c, e.target.value)}
                         style={{ background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "8px 10px", color: COLORS.white, fontFamily: FONT_MONO, fontSize: 13, outline: "none" }}
                       />
-                      {c.fechaInicio && <Badge color={COLORS.neonSuccess}>Fecha de inicio guardada</Badge>}
+                      {c.fechaInicio && <Badge color={COLORS.neonSuccess}>{tr("Fecha de inicio guardada")}</Badge>}
                     </div>
                   </div>
                 ) : (
                   <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted }}>
-                    Esperando que el líder complete el proceso (entrevista → documentos → polígrafo).
+                    {tr("Esperando que el líder complete el proceso (entrevista → documentos → polígrafo).")}
                     {c.fechaPoligrafo && !c.poligrafoAprobado && (
-                      <span style={{ color: COLORS.neonAmber }}> Cita de polígrafo: {new Date(c.fechaPoligrafo).toLocaleString("es-CO", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
+                      <span style={{ color: COLORS.neonAmber }}> {tr("Cita de polígrafo")}: {new Date(c.fechaPoligrafo).toLocaleString(localeFechas(), { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
                     )}
                   </div>
                 )}
@@ -3184,12 +3193,12 @@ function CandidatosView({ user, candidatos, onUpdate, usuarios, onUpdateUsuarios
             )}
             {inicioYaLlego(c) && (
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 10, paddingTop: 8, borderTop: `1px solid ${COLORS.border}55` }}>
-                <span style={{ fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, color: COLORS.white }}>¿Fue a trabajar?</span>
-                <NeonButton small active={c.sePresento === true} onClick={() => marcarSePresento(c, c.sePresento === true ? null : true)}>Sí</NeonButton>
+                <span style={{ fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, color: COLORS.white }}>{tr("¿Fue a trabajar?")}</span>
+                <NeonButton small active={c.sePresento === true} onClick={() => marcarSePresento(c, c.sePresento === true ? null : true)}>{tr("Sí")}</NeonButton>
                 <NeonButton small active={c.sePresento === false} onClick={() => marcarSePresento(c, c.sePresento === false ? null : false)}>No</NeonButton>
-                {c.sePresento !== false && <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted }}>Días trabajados: <span style={{ color: COLORS.white }}>{diasTrab}</span></span>}
-                {efectiva && <Badge color={COLORS.neonSuccess}>Contratado: ya trabajó 2 días o más</Badge>}
-                {c.sePresento === false && <Badge color={COLORS.neonRed}>No asistió</Badge>}
+                {c.sePresento !== false && <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted }}>{tr("Días trabajados")}: <span style={{ color: COLORS.white }}>{diasTrab}</span></span>}
+                {efectiva && <Badge color={COLORS.neonSuccess}>{tr("Contratado: ya trabajó 2 días o más")}</Badge>}
+                {c.sePresento === false && <Badge color={COLORS.neonRed}>{tr("No asistió")}</Badge>}
               </div>
             )}
             <ComentariosYDocumentos user={user} candidato={c} onActualizar={actualizar} />
@@ -3286,7 +3295,7 @@ function NuevaTareaForm({ usuarios, onCrear }) {
       <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
         <select value={asignadoA} onChange={(e) => setAsignadoA(e.target.value)}
           style={{ flex: 1, background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "9px 10px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 13 }}>
-          <option value="todos">Todos los agentes</option>
+          <option value="todos">{tr("Todos los agentes")}</option>
           {agentes.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
         </select>
         {tipo === "cronometro" ? (
@@ -3457,7 +3466,7 @@ function BarraProgresoComision({ dias }) {
     <div style={{ position: "relative", height: 10, background: COLORS.bgBase, borderRadius: 6, border: `1px solid ${COLORS.steel}`, marginTop: 10, marginBottom: 6 }}>
       <div style={{ position: "absolute", top: 0, left: 0, bottom: 0, width: `${pct}%`, background: `linear-gradient(90deg, ${COLORS.neonRed}, ${COLORS.neonAmber})`, borderRadius: 6, transition: "width 0.3s ease" }} />
       {COMISION_CHECKPOINTS.map((cp) => (
-        <div key={cp.dias} title={`Día ${cp.dias}`} style={{
+        <div key={cp.dias} title={tr("Día {n}", { n: cp.dias })} style={{
           position: "absolute", top: -3, left: `calc(${(cp.dias / COMISION_DIAS_META) * 100}% - 1px)`,
           width: 2, height: 16, background: dias >= cp.dias ? COLORS.white : COLORS.steel,
         }} />
@@ -3484,42 +3493,42 @@ function TarjetaComision({ c, onPausar, onReanudar, bonos, onAsignarBono, esLide
         <div>
           <div style={{ fontSize: 15, color: COLORS.white, fontWeight: 700, fontFamily: FONT_BODY }}>{c.nombre}</div>
           <div style={{ fontSize: 12, color: COLORS.textMuted, fontFamily: FONT_MONO }}>
-            Inicio: {c.fechaInicio ? new Date(c.fechaInicio).toLocaleString("es-CO", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—"}
+            {tr("Inicio")}: {c.fechaInicio ? new Date(c.fechaInicio).toLocaleString(localeFechas(), { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—"}
           </div>
         </div>
-        <Badge color={pausada ? COLORS.textMuted : COLORS.neonAmber}>{pausada ? "Proceso terminado" : `Día ${dias}`}</Badge>
+        <Badge color={pausada ? COLORS.textMuted : COLORS.neonAmber}>{pausada ? tr("Proceso terminado") : tr("Día {n}", { n: dias })}</Badge>
       </div>
       <BarraProgresoComision dias={dias} />
       <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, display: "flex", justifyContent: "space-between", marginBottom: 10 }}>
-        <span>Día 2 · Primera meta</span><span>Día 10 · Mitad del bono</span><span>Día 20 · Bono completo</span>
+        <span>{tr("Día 2 · Primera meta")}</span><span>{tr("Día 10 · Mitad del bono")}</span><span>{tr("Día 20 · Bono completo")}</span>
       </div>
       <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: checkpoint ? COLORS.neonSuccess : COLORS.textMuted, fontWeight: 700, marginBottom: 10 }}>
-        {checkpoint ? checkpoint.mensaje : `Aún no llega a la primera meta (faltan ${Math.max(0, 2 - dias)} día${2 - dias === 1 ? "" : "s"}).`}
+        {checkpoint ? tr(checkpoint.mensaje) : (2 - dias === 1 ? tr("Aún no llega a la primera meta (falta 1 día).") : tr("Aún no llega a la primera meta (faltan {n} días).", { n: Math.max(0, 2 - dias) }))}
       </div>
       {onAsignarBono && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
           <select style={selector} disabled={fijado} value={c.bonoProyecto || ""} onChange={(e) => onAsignarBono(c, { bonoProyecto: e.target.value || null })}>
-            <option value="">Proyecto…</option>
+            <option value="">{tr("Proyecto…")}</option>
             {proyectosLista.map((p) => <option key={p} value={p}>{p}</option>)}
           </select>
           <select style={selector} disabled={fijado} value={c.bonoVacante || ""} onChange={(e) => onAsignarBono(c, { bonoVacante: e.target.value || null })}>
-            <option value="">Vacante…</option>
+            <option value="">{tr("Vacante…")}</option>
             {vacantesLista.map((v) => <option key={v} value={v}>{v}</option>)}
           </select>
           <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: resumen.bono !== null ? COLORS.neonAmber : COLORS.textMuted }}>
             {resumen.bono !== null
-              ? `Bono base ${formatoBono(resumen.bono)}${fijado ? " (fijado)" : bono && bono.proyectoUsado !== c.bonoProyecto ? " (general)" : ""} · ${noAsistio ? "No asistió ($0)" : `Ganado hasta hoy ${formatoBono(resumen.ganado)}`}`
-              : c.bonoProyecto && c.bonoVacante ? "Sin bono en la tabla para esta combinación." : "Elige proyecto y vacante para ver el bono."}
+              ? `${tr("Bono base")} ${formatoBono(resumen.bono)}${fijado ? ` (${tr("fijado")})` : bono && bono.proyectoUsado !== c.bonoProyecto ? ` (${tr("general")})` : ""} · ${noAsistio ? tr("No asistió ($0)") : `${tr("Ganado hasta hoy")} ${formatoBono(resumen.ganado)}`}`
+              : tr(c.bonoProyecto && c.bonoVacante ? "Sin bono en la tabla para esta combinación." : "Elige proyecto y vacante para ver el bono.")}
           </div>
         </div>
       )}
       {(resumen.ganado > 0 || resumen.pagado > 0) && (
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10, fontFamily: FONT_MONO, fontSize: 12 }}>
-          <Badge color={resumen.estado === "Pagado completo" ? COLORS.neonSuccess : resumen.estado === "Pagado parcial" ? COLORS.neonAmber : COLORS.neonRed}>{resumen.estado}</Badge>
-          <span style={{ color: COLORS.textMuted }}>Pagado <span style={{ color: COLORS.white }}>{formatoBono(resumen.pagado)}</span></span>
-          <span style={{ color: COLORS.textMuted }}>Saldo por cobrar <span style={{ color: COLORS.white }}>{formatoBono(resumen.saldo)}</span></span>
+          <Badge color={resumen.estado === "Pagado completo" ? COLORS.neonSuccess : resumen.estado === "Pagado parcial" ? COLORS.neonAmber : COLORS.neonRed}>{tr(resumen.estado)}</Badge>
+          <span style={{ color: COLORS.textMuted }}>{tr("Pagado")} <span style={{ color: COLORS.white }}>{formatoBono(resumen.pagado)}</span></span>
+          <span style={{ color: COLORS.textMuted }}>{tr("Saldo por cobrar")} <span style={{ color: COLORS.white }}>{formatoBono(resumen.saldo)}</span></span>
           {esLider && onRegistrarPago && resumen.saldo > 0 && (
-            <button onClick={() => onRegistrarPago(c, resumen)} style={{ background: "none", border: `1px solid ${COLORS.neonSuccess}88`, borderRadius: 4, color: COLORS.neonSuccess, fontFamily: FONT_MONO, fontSize: 11, padding: "4px 10px", cursor: "pointer" }}>Registrar pago</button>
+            <button onClick={() => onRegistrarPago(c, resumen)} style={{ background: "none", border: `1px solid ${COLORS.neonSuccess}88`, borderRadius: 4, color: COLORS.neonSuccess, fontFamily: FONT_MONO, fontSize: 11, padding: "4px 10px", cursor: "pointer" }}>{tr("Registrar pago")}</button>
           )}
         </div>
       )}
@@ -3527,8 +3536,8 @@ function TarjetaComision({ c, onPausar, onReanudar, bonos, onAsignarBono, esLide
         <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 10 }}>
           {(c.pagos || []).map((p) => (
             <div key={p.id} style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <span>{new Date(p.ts).toLocaleDateString("es-CO")} · {formatoBono(p.monto)}{p.por ? ` · ${p.por}` : ""}</span>
-              {esLider && onQuitarPago && <button onClick={() => onQuitarPago(c, p)} title="Quitar este pago (fue un error)" style={{ background: "none", border: "none", color: COLORS.textMuted, fontFamily: FONT_MONO, fontSize: 11, cursor: "pointer" }}>✕</button>}
+              <span>{new Date(p.ts).toLocaleDateString(localeFechas())} · {formatoBono(p.monto)}{p.por ? ` · ${p.por}` : ""}</span>
+              {esLider && onQuitarPago && <button onClick={() => onQuitarPago(c, p)} title={tr("Quitar este pago (fue un error)")} style={{ background: "none", border: "none", color: COLORS.textMuted, fontFamily: FONT_MONO, fontSize: 11, cursor: "pointer" }}>✕</button>}
             </div>
           ))}
         </div>
@@ -3536,13 +3545,13 @@ function TarjetaComision({ c, onPausar, onReanudar, bonos, onAsignarBono, esLide
       {pausada ? (
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted }}>
-            Terminó su proceso en el día {dias} — quedó {checkpoint ? "con: " + checkpoint.mensaje.replace(/^[^\s]+\s/, "") : "sin llegar a la primera meta."}
+            {tr("Terminó su proceso en el día {n}", { n: dias })} — {checkpoint ? tr("quedó con:") + " " + tr(checkpoint.mensaje).replace(/^[^\s]+\s/, "") : tr("quedó sin llegar a la primera meta.")}
           </div>
-          <button onClick={() => onReanudar(c)} style={{ background: "none", border: `1px solid ${COLORS.steel}`, borderRadius: 4, color: COLORS.neonBlue, fontFamily: FONT_MONO, fontSize: 11, padding: "4px 10px", cursor: "pointer" }}>↩ Reanudar (fue un error)</button>
+          <button onClick={() => onReanudar(c)} style={{ background: "none", border: `1px solid ${COLORS.steel}`, borderRadius: 4, color: COLORS.neonBlue, fontFamily: FONT_MONO, fontSize: 11, padding: "4px 10px", cursor: "pointer" }}>↩ {tr("Reanudar (fue un error)")}</button>
         </div>
       ) : (
         <button onClick={() => onPausar(c)} style={{ background: "none", border: `1px solid ${COLORS.neonRed}88`, borderRadius: 4, color: COLORS.neonRed, fontFamily: FONT_MONO, fontSize: 11, padding: "5px 12px", cursor: "pointer" }}>
-          Marcar que ya no continúa
+          {tr("Marcar que ya no continúa")}
         </button>
       )}
     </Card>
@@ -3557,7 +3566,7 @@ function ComisionesView({ user, candidatos, usuarios, onUpdate, bonos }) {
   const propios = esLider ? elegibles : elegibles.filter((c) => c.agenteId === user.id);
 
   const pausar = (c) => {
-    if (!window.confirm(`¿Marcar que ${c.nombre} ya no continúa trabajando? El conteo de días queda congelado tal como está ahora mismo (se puede reanudar después si fue un error).`)) return;
+    if (!window.confirm(tr("¿Marcar que {nombre} ya no continúa trabajando? El conteo de días queda congelado tal como está ahora mismo (se puede reanudar después si fue un error).", { nombre: c.nombre }))) return;
     onUpdate(candidatos.map((x) => (x.id === c.id ? { ...x, comisionPausada: true, comisionFechaPausa: Date.now() } : x)));
   };
   const reanudar = (c) => {
@@ -3570,10 +3579,10 @@ function ComisionesView({ user, candidatos, usuarios, onUpdate, bonos }) {
   // Solo el líder registra pagos. El primer pago fija el bono de ese contratado.
   const registrarPago = (c, resumen) => {
     if (!esLider) return;
-    const texto = window.prompt(`Monto pagado a ${nombreUsuarioPorId(c.agenteId, usuarios)} por ${c.nombre} (saldo ${formatoBono(resumen.saldo)}):`, String(resumen.saldo));
+    const texto = window.prompt(tr("Monto pagado a {agente} por {nombre} (saldo {saldo}):", { agente: nombreUsuarioPorId(c.agenteId, usuarios), nombre: c.nombre, saldo: formatoBono(resumen.saldo) }), String(resumen.saldo));
     if (texto === null) return;
     const monto = leerMontoBono(texto);
-    if (!monto) { window.alert("Monto no válido."); return; }
+    if (!monto) { window.alert(tr("Monto no válido.")); return; }
     const pago = { id: "p" + Date.now(), monto, ts: Date.now(), por: user.nombre || user.id };
     onUpdate(candidatos.map((x) => (x.id === c.id ? {
       ...x, pagos: [...(x.pagos || []), pago], bonoFijado: typeof x.bonoFijado === "number" ? x.bonoFijado : resumen.bono,
@@ -3581,7 +3590,7 @@ function ComisionesView({ user, candidatos, usuarios, onUpdate, bonos }) {
   };
   const quitarPago = (c, p) => {
     if (!esLider) return;
-    if (!window.confirm(`¿Quitar el pago de ${formatoBono(p.monto)} del ${new Date(p.ts).toLocaleDateString("es-CO")}?`)) return;
+    if (!window.confirm(tr("¿Quitar el pago de {monto} del {fecha}?", { monto: formatoBono(p.monto), fecha: new Date(p.ts).toLocaleDateString(localeFechas()) }))) return;
     onUpdate(candidatos.map((x) => {
       if (x.id !== c.id) return x;
       const pagos = (x.pagos || []).filter((y) => y.id !== p.id);
@@ -3595,7 +3604,7 @@ function ComisionesView({ user, candidatos, usuarios, onUpdate, bonos }) {
   }, { ganado: 0, pagado: 0, saldo: 0 });
   const LineaTotales = ({ t }) => (
     <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted, textTransform: "none", letterSpacing: 0 }}>
-      Ganado <span style={{ color: COLORS.white }}>{formatoBono(t.ganado)}</span> · Pagado <span style={{ color: COLORS.white }}>{formatoBono(t.pagado)}</span> · Saldo <span style={{ color: COLORS.neonAmber }}>{formatoBono(t.saldo)}</span>
+      {tr("Ganado")} <span style={{ color: COLORS.white }}>{formatoBono(t.ganado)}</span> · {tr("Pagado")} <span style={{ color: COLORS.white }}>{formatoBono(t.pagado)}</span> · {tr("Saldo")} <span style={{ color: COLORS.neonAmber }}>{formatoBono(t.saldo)}</span>
     </span>
   );
   const propsTarjeta = { onPausar: pausar, onReanudar: reanudar, bonos, onAsignarBono: asignarBono, esLider, onRegistrarPago: registrarPago, onQuitarPago: quitarPago };
@@ -3603,8 +3612,8 @@ function ComisionesView({ user, candidatos, usuarios, onUpdate, bonos }) {
   if (propios.length === 0) {
     return (
       <div>
-        <SectionTitle>Comisiones</SectionTitle>
-        <Card><div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted, textAlign: "center", padding: "10px 0" }}>Todavía no hay nadie con fecha de inicio registrada.</div></Card>
+        <SectionTitle>{tr("Comisiones")}</SectionTitle>
+        <Card><div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted, textAlign: "center", padding: "10px 0" }}>{tr("Todavía no hay nadie con fecha de inicio registrada.")}</div></Card>
       </div>
     );
   }
@@ -3612,7 +3621,7 @@ function ComisionesView({ user, candidatos, usuarios, onUpdate, bonos }) {
   if (!esLider) {
     return (
       <div>
-        <SectionTitle>Comisiones</SectionTitle>
+        <SectionTitle>{tr("Comisiones")}</SectionTitle>
         <Card style={{ marginBottom: 12 }}><LineaTotales t={totales(propios)} /></Card>
         {propios.map((c) => <TarjetaComision key={c.id} c={c} {...propsTarjeta} />)}
       </div>
@@ -3627,9 +3636,9 @@ function ComisionesView({ user, candidatos, usuarios, onUpdate, bonos }) {
 
   return (
     <div>
-      <SectionTitle>Comisiones</SectionTitle>
+      <SectionTitle>{tr("Comisiones")}</SectionTitle>
       <Card style={{ marginBottom: 16 }}>
-        <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, letterSpacing: 1, marginBottom: 6 }}>TOTAL DEL EQUIPO</div>
+        <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, letterSpacing: 1, marginBottom: 6 }}>{tr("TOTAL DEL EQUIPO")}</div>
         <LineaTotales t={totales(propios)} />
       </Card>
       {gruposIds.map((agenteId) => {
@@ -3665,53 +3674,53 @@ function BonosView({ user, bonos, onGuardarBono }) {
 
   const guardar = (f) => {
     const monto = leerMontoBono(valor);
-    if (monto === null) { setError("Escribe un monto válido en dólares (solo números, por ejemplo 400)."); return; }
+    if (monto === null) { setError(tr("Escribe un monto válido en dólares (solo números, por ejemplo 400).")); return; }
     onGuardarBono(f.proyecto, f.vacante, monto);
     setEditando(null); setValor(""); setError("");
   };
   const restaurar = (f) => {
-    if (!window.confirm(`¿Volver ${f.proyecto} · ${f.vacante} al valor de la hoja (${formatoBono(f.montoHoja)})?`)) return;
+    if (!window.confirm(tr("¿Volver {combinacion} al valor de la hoja ({monto})?", { combinacion: `${f.proyecto} · ${f.vacante}`, monto: formatoBono(f.montoHoja) }))) return;
     onGuardarBono(f.proyecto, f.vacante, null);
   };
   const agregar = () => {
     const proyecto = nueva.proyecto.trim();
     const monto = leerMontoBono(nueva.monto);
-    if (!proyecto) { setError("Escribe el nombre del proyecto."); return; }
-    if (monto === null) { setError("Escribe un monto válido en dólares (solo números, por ejemplo 400)."); return; }
-    if (tabla.some((f) => f.proyecto === proyecto && f.vacante === nueva.vacante)) { setError("Esa combinación ya existe: edítala en la tabla."); return; }
+    if (!proyecto) { setError(tr("Escribe el nombre del proyecto.")); return; }
+    if (monto === null) { setError(tr("Escribe un monto válido en dólares (solo números, por ejemplo 400).")); return; }
+    if (tabla.some((f) => f.proyecto === proyecto && f.vacante === nueva.vacante)) { setError(tr("Esa combinación ya existe: edítala en la tabla.")); return; }
     onGuardarBono(proyecto, nueva.vacante, monto);
     setNueva({ proyecto: "", vacante: nueva.vacante, monto: "" }); setError("");
   };
 
   return (
     <div>
-      <SectionTitle>Bonos</SectionTitle>
+      <SectionTitle>{tr("Bonos")}</SectionTitle>
       <Card style={{ marginBottom: 16 }}>
         <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.textMuted, marginBottom: 10 }}>
-          Bono base por contratación, según el proyecto y la vacante. Los valores vienen de la hoja "Tabla de bonos".
-          {esLider ? " Como líder puedes cambiar cualquier monto; el cambio lo ve todo el equipo al instante." : " Solo el líder puede cambiar los montos."}
-          {" "}Si un proyecto no tiene esa vacante, se usa el valor de "{PROYECTO_GENERAL}".
+          {tr("Bono base por contratación, según el proyecto y la vacante. Los valores vienen de la hoja \"Tabla de bonos\".")}
+          {" "}{tr(esLider ? "Como líder puedes cambiar cualquier monto; el cambio lo ve todo el equipo al instante." : "Solo el líder puede cambiar los montos.")}
+          {" "}{tr("Si un proyecto no tiene esa vacante, se usa el valor de \"{general}\".", { general: PROYECTO_GENERAL })}
         </div>
-        <input style={{ ...campo, width: "100%", maxWidth: 320 }} placeholder="Buscar proyecto o vacante" value={filtro} onChange={(e) => setFiltro(e.target.value)} />
+        <input style={{ ...campo, width: "100%", maxWidth: 320 }} placeholder={tr("Buscar proyecto o vacante")} value={filtro} onChange={(e) => setFiltro(e.target.value)} />
         {error && <div style={{ color: COLORS.neonRed, fontFamily: FONT_MONO, fontSize: 12, marginTop: 8 }}>{error}</div>}
       </Card>
 
       {esLider && (
         <Card style={{ marginBottom: 16 }}>
-          <div style={{ color: COLORS.white, fontWeight: 700, marginBottom: 10, fontFamily: FONT_BODY }}>Agregar proyecto o vacante</div>
+          <div style={{ color: COLORS.white, fontWeight: 700, marginBottom: 10, fontFamily: FONT_BODY }}>{tr("Agregar proyecto o vacante")}</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            <input style={campo} list="bonos-proyectos" placeholder="Proyecto" value={nueva.proyecto} onChange={(e) => setNueva({ ...nueva, proyecto: e.target.value })} />
+            <input style={campo} list="bonos-proyectos" placeholder={tr("Proyecto")} value={nueva.proyecto} onChange={(e) => setNueva({ ...nueva, proyecto: e.target.value })} />
             <datalist id="bonos-proyectos">{PROYECTOS_OFICIALES.map((p) => <option key={p} value={p} />)}</datalist>
             <select style={campo} value={nueva.vacante} onChange={(e) => setNueva({ ...nueva, vacante: e.target.value })}>
               {VACANTES_OFICIALES.map((v) => <option key={v} value={v}>{v}</option>)}
             </select>
-            <input style={{ ...campo, width: 110 }} placeholder="Monto ($)" inputMode="numeric" value={nueva.monto} onChange={(e) => setNueva({ ...nueva, monto: e.target.value })} />
-            <NeonButton small active onClick={agregar}>Agregar</NeonButton>
+            <input style={{ ...campo, width: 110 }} placeholder={tr("Monto ($)")} inputMode="numeric" value={nueva.monto} onChange={(e) => setNueva({ ...nueva, monto: e.target.value })} />
+            <NeonButton small active onClick={agregar}>{tr("Agregar")}</NeonButton>
           </div>
         </Card>
       )}
 
-      {proyectos.length === 0 && <Card><div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted, textAlign: "center" }}>No hay resultados.</div></Card>}
+      {proyectos.length === 0 && <Card><div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted, textAlign: "center" }}>{tr("No hay resultados.")}</div></Card>}
       {proyectos.map((proyecto) => (
         <Card key={proyecto} style={{ marginBottom: 12 }}>
           <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.neonBlue, letterSpacing: 1, marginBottom: 8, textTransform: "uppercase" }}>{proyecto}</div>
@@ -3724,19 +3733,19 @@ function BonosView({ user, bonos, onGuardarBono }) {
                   <>
                     <input autoFocus style={{ ...campo, width: 100 }} inputMode="numeric" value={valor} onChange={(e) => setValor(e.target.value)}
                       onKeyDown={(e) => { if (e.key === "Enter") guardar(f); if (e.key === "Escape") { setEditando(null); setError(""); } }} />
-                    <button style={botonChico(COLORS.neonSuccess)} onClick={() => guardar(f)}>Guardar</button>
-                    <button style={botonChico(COLORS.textMuted)} onClick={() => { setEditando(null); setError(""); }}>Cancelar</button>
+                    <button style={botonChico(COLORS.neonSuccess)} onClick={() => guardar(f)}>{tr("Guardar")}</button>
+                    <button style={botonChico(COLORS.textMuted)} onClick={() => { setEditando(null); setError(""); }}>{tr("Cancelar")}</button>
                   </>
                 ) : (
                   <>
                     <div style={{ fontFamily: FONT_MONO, fontSize: 14, color: COLORS.neonAmber, fontWeight: 700, minWidth: 70, textAlign: "right" }}>{formatoBono(f.monto)}</div>
                     {f.editado && (
-                      <div title={f.editado.ts ? new Date(f.editado.ts).toLocaleString("es-CO") : ""} style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted }}>
-                        {f.montoHoja === null ? "agregado" : `hoja: ${formatoBono(f.montoHoja)}`}{f.editado.por ? ` · ${f.editado.por}` : ""}
+                      <div title={f.editado.ts ? new Date(f.editado.ts).toLocaleString(localeFechas()) : ""} style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted }}>
+                        {f.montoHoja === null ? tr("agregado") : `${tr("hoja")}: ${formatoBono(f.montoHoja)}`}{f.editado.por ? ` · ${f.editado.por}` : ""}
                       </div>
                     )}
-                    {esLider && <button style={botonChico(COLORS.neonBlue)} onClick={() => { setEditando(clave); setValor(String(f.monto)); setError(""); }}>Editar</button>}
-                    {esLider && f.editado && <button style={botonChico(COLORS.textMuted)} onClick={() => restaurar(f)}>{f.montoHoja === null ? "Quitar" : "Restaurar"}</button>}
+                    {esLider && <button style={botonChico(COLORS.neonBlue)} onClick={() => { setEditando(clave); setValor(String(f.monto)); setError(""); }}>{tr("Editar")}</button>}
+                    {esLider && f.editado && <button style={botonChico(COLORS.textMuted)} onClick={() => restaurar(f)}>{tr(f.montoHoja === null ? "Quitar" : "Restaurar")}</button>}
                   </>
                 )}
               </div>
@@ -9352,6 +9361,9 @@ function UsuariosView({ usuarios, yo, onUpdateUsuarios }) {
                   {u.usuario} · {u.rol === "lider" ? "Líder" : "Agente"}{u.desactivado ? " · desactivado" : ""}{!u.password ? " · sin contraseña" : ""}
                 </div>
               </div>
+              <select style={campo} title="Idioma de la app para esta persona" value={idiomaDeUsuario(u)} onChange={(e) => cambiar(u.id, { idioma: e.target.value })}>
+                {IDIOMAS.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
+              </select>
               <input style={{ ...campo, width: 170 }} placeholder="Nueva contraseña" value={claves[u.id] || ""} onChange={(e) => setClaves({ ...claves, [u.id]: e.target.value })} />
               <NeonButton small onClick={() => guardarClave(u.id)}>Cambiar contraseña</NeonButton>
               {u.id !== yo.id && (
@@ -9388,6 +9400,10 @@ export default function LaCupula() {
   const [bonos, setBonos] = useState({});
   const [ultimaImportacion, setUltimaImportacion] = useState(null);
   const [session, setSession] = useState(null);
+  // Idioma de la pantalla de inicio de sesión: el último que se usó en este dispositivo.
+  const [idiomaDispositivo, setIdiomaDispositivo] = useState(() => {
+    try { return window.localStorage.getItem(IDIOMA_STORAGE_KEY) === "pt" ? "pt" : "es"; } catch (e) { return "es"; }
+  });
   const [active, setActiveBase] = useState("hoy");
   // Filtro con el que abre una pantalla cuando se llega desde un botón de "Hoy".
   const [filtroDestino, setFiltroDestino] = useState(null);
@@ -9582,11 +9598,25 @@ export default function LaCupula() {
     else next[clave] = { proyecto, vacante, monto, por: session.nombre || session.id, ts: Date.now() };
     escribirObjeto("bonos", prev, next); bonosRef.current = next; setBonos(next);
   }, [session]);
+  // Cada persona elige su idioma (Español o Português). Solo cambia el campo "idioma" de su propio
+  // usuario; los candidatos, notas y demás datos no se tocan.
+  const cambiarIdioma = useCallback((id) => {
+    if (!session) return;
+    updateUsers((usersRef.current || []).map((u) => (u.id === session.id ? { ...u, idioma: id } : u)));
+  }, [session, updateUsers]);
 
   // IMPORTANTE: estos hooks deben llamarse SIEMPRE, en todos los renders,
   // por eso van antes de cualquier "return" condicional (loading, !session, etc.)
   const isMobile = useIsMobile();
   const [sidebarAbierto, setSidebarAbierto] = useState(false);
+  // Idioma con el que se dibuja todo: el del usuario con sesión, o el del dispositivo en el inicio de sesión.
+  const idioma = session ? idiomaDeUsuario(session) : idiomaDispositivo;
+  fijarIdioma(idioma);
+  useEffect(() => {
+    if (!session) return;
+    setIdiomaDispositivo(idioma);
+    try { window.localStorage.setItem(IDIOMA_STORAGE_KEY, idioma); } catch (e) {}
+  }, [session?.id, idioma]);
 
   // Notificaciones de Chat sin leer: se guarda en localStorage (por usuario, en este dispositivo)
   // la última vez que ese usuario tuvo la pestaña de Chat abierta. Cualquier mensaje de OTRA
@@ -9642,6 +9672,7 @@ export default function LaCupula() {
         user={session} active={active} setActive={setActive} onLogout={handleLogout}
         isMobile={isMobile} abierto={isMobile ? sidebarAbierto : true} onCerrar={() => setSidebarAbierto(false)}
         mensajesNoLeidos={mensajesNoLeidos}
+        idioma={idioma} onCambiarIdioma={cambiarIdioma}
       />
       <div style={{ flex: 1, padding: isMobile ? "16px" : "28px 32px", overflowY: "auto", minWidth: 0, boxSizing: "border-box" }}>
         {active === "hoy" && <HoyView user={session} candidatos={candidatos} usuarios={usuariosActivos} puntero={puntero} asistenciaHoy={(asistencia || {})[todayStr()] || null} onIr={setActive} />}
