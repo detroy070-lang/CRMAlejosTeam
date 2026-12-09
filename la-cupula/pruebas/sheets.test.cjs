@@ -28,8 +28,8 @@ assert.strictEqual(vacio[4], '+1 809 555 0000')
 console.log('OK 2: datos que faltan quedan vacíos')
 
 // 3) Tabulaciones o saltos de línea dentro de un dato no corren las columnas.
-const raro = { nombre: 'Ana\tRara', telefono: '1', comentarios: [{ autorId: 'importacion', texto: 'Línea 1\nLínea 2' }] }
-assert.deepStrictEqual(S.filaParaSheets(raro).split('\t'), ['Ana Rara', '', '', '', '1', 'Línea 1 Línea 2'])
+const raro = { nombre: 'Ana\tRara', telefono: '3000000001', comentarios: [{ autorId: 'importacion', texto: 'Línea 1\nLínea 2' }] }
+assert.deepStrictEqual(S.filaParaSheets(raro).split('\t'), ['Ana Rara', '', '', '', '3000000001', 'Línea 1 Línea 2'])
 assert.strictEqual(S.textoParaSheets([importado, telegram]).split('\n').length, 2)
 console.log('OK 3: celdas limpias')
 
@@ -55,4 +55,15 @@ assert.strictEqual(S.filaParaSheets(ciudadYPais, HOY).split('\t')[3], 'Меде�
 const paisUcraniano = { telefono: '@usuario', comentarios: [{ autorId: 'importacion', texto: 'Ciudad: Колумбія' }] }
 assert.strictEqual(S.filaParaSheets(paisUcraniano, HOY).split('\t')[3], 'Colombia')
 console.log('OK 5: ciudad / país')
+
+// 6) Fecha guardada por error como teléfono: no sale en la columna de teléfono, ni como edad,
+//    ni como país. Queda en Información para revisarla a mano.
+const fechaComoTel = { nombre: 'Error Prueba', telefono: '12.03.1995' }
+assert.deepStrictEqual(S.filaParaSheets(fechaComoTel, HOY).split('\t'), ['Error Prueba', '', '', '', '', 'Teléfono por revisar: 12.03.1995'])
+// Teléfono en el campo de fecha de nacimiento: la edad queda vacía.
+const telComoFecha = { telefono: '+57 300 000 0005', comentarios: [{ autorId: 'importacion', texto: 'Fecha de nacimiento: 050-123-45-67' }] }
+assert.strictEqual(S.filaParaSheets(telComoFecha, HOY).split('\t')[1], '')
+const telComoFecha2 = { telefono: '+57 300 000 0006', comentarios: [{ autorId: 'importacion', texto: 'Fecha de nacimiento: +380501234567' }] }
+assert.strictEqual(S.filaParaSheets(telComoFecha2, HOY).split('\t')[1], '')
+console.log('OK 6: fecha y teléfono no se mezclan')
 console.log('TODO OK')
