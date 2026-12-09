@@ -1,0 +1,51 @@
+// Prueba de los totales de Tráfico que ve el líder: total de personas y, por agente, cuántas por día.
+const fs = require('fs')
+const path = require('path')
+const assert = require('assert')
+const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'App.jsx'), 'utf8')
+const tramo = (a, b) => app.slice(app.indexOf(a), app.indexOf(b))
+const codigo = tramo('// ===== Totales de Tráfico (lógica) =====', '// ===== Fin Totales de Tráfico (lógica) =====')
+const T = new Function(codigo + '\nreturn { totalesTrafico, totalesPorAgente };')()
+
+const candidatos = [
+  { id: '1', agenteId: 'vini', fecha: '2026-12-08' },
+  { id: '2', agenteId: 'vini', fecha: '2026-12-08', desechado: true },
+  { id: '3', agenteId: 'vini', fecha: '2026-12-09' },
+  { id: '4', agenteId: 'vini', fecha: '2026-12-07', eliminado: true },
+  { id: '5', agenteId: 'emiliana', fecha: '2026-12-09' },
+  { id: '6', agenteId: 'dickson', fecha: '2026-12-05' },
+  { id: '7', agenteId: 'vini' },
+]
+const copia = JSON.stringify(candidatos)
+
+// 1) Total: todos los que están en Tráfico, sin los de la papelera (los desechados sí cuentan).
+const todo = T.totalesTrafico(candidatos, null)
+assert.strictEqual(todo.total, 6)
+assert.strictEqual(todo.desechados, 1)
+console.log('OK 1: total de personas en Tráfico')
+
+// 2) Por agente y por día: más reciente primero, sin mezclar agentes.
+const vini = T.totalesTrafico(candidatos, 'vini')
+assert.strictEqual(vini.total, 4)
+assert.deepStrictEqual(vini.porDia, [
+  { fecha: '2026-12-09', cantidad: 1 },
+  { fecha: '2026-12-08', cantidad: 2 },
+  { fecha: 'sin fecha', cantidad: 1 },
+])
+assert.deepStrictEqual(T.totalesTrafico(candidatos, 'emiliana').porDia, [{ fecha: '2026-12-09', cantidad: 1 }])
+assert.strictEqual(T.totalesTrafico(candidatos, 'lucas').total, 0)
+assert.deepStrictEqual(T.totalesTrafico(candidatos, 'lucas').porDia, [])
+console.log('OK 2: por agente, por día')
+
+// 3) Resumen por agente para la vista "Todos los agentes".
+const agentes = [{ id: 'vini', nombre: 'Vini' }, { id: 'emiliana', nombre: 'Emiliana' }, { id: 'lucas', nombre: 'Lucas' }]
+assert.deepStrictEqual(T.totalesPorAgente(candidatos, agentes).map((a) => a.total), [4, 1, 0])
+assert.strictEqual(T.totalesTrafico(null, null).total, 0)
+console.log('OK 3: totales por agente')
+
+// 4) Solo lee: no cambia la lista.
+assert.strictEqual(JSON.stringify(candidatos), copia)
+
+// 5) Solo el líder ve el bloque de totales.
+assert.ok(/\{esLider && \(\(\) => \{\s*\/\/ Solo el líder ve estos totales/.test(app))
+console.log('TODO OK')
