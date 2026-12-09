@@ -1713,6 +1713,27 @@ function DashboardAgente({ user, tareas, candidatos }) {
   );
 }
 
+// ===== Totales de Tráfico (lógica) =====
+// Solo LEE la lista: cuántas personas hay en Tráfico (sin contar las de la papelera) y, por agente,
+// cuántas tiene cada día. El día es la fecha con la que el contacto entró a Tráfico (c.fecha =
+// día en que se importó o se le asignó). Los desechados siguen contando porque siguen en Tráfico.
+function totalesTrafico(candidatos, agenteId) {
+  const lista = (candidatos || []).filter((c) => c && !c.eliminado && (!agenteId || c.agenteId === agenteId));
+  const cuenta = {};
+  let desechados = 0;
+  lista.forEach((c) => {
+    const dia = c.fecha || "sin fecha";
+    cuenta[dia] = (cuenta[dia] || 0) + 1;
+    if (c.desechado) desechados++;
+  });
+  const porDia = Object.keys(cuenta).sort((a, b) => (a === "sin fecha" ? 1 : b === "sin fecha" ? -1 : a < b ? 1 : a > b ? -1 : 0)).map((fecha) => ({ fecha, cantidad: cuenta[fecha] }));
+  return { total: lista.length, desechados, porDia };
+}
+function totalesPorAgente(candidatos, agentes) {
+  return (agentes || []).map((a) => ({ id: a.id, nombre: a.nombre, total: totalesTrafico(candidatos, a.id).total }));
+}
+// ===== Fin Totales de Tráfico (lógica) =====
+
 function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUsuarios, filtroInicial }) {
   const [nombre, setNombre] = useState("");
   const [telefono, setTelefono] = useState("");
@@ -1974,6 +1995,50 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
   return (
     <div>
       <SectionTitle>{tr("Tráfico de contactos")}</SectionTitle>
+
+      {esLider && (() => {
+        // Solo el líder ve estos totales. Solo cuenta, no cambia nada.
+        const agenteFiltro = filtroAgenteTrafico === "todos" ? null : (filtroAgenteTrafico === "mios" ? user.id : filtroAgenteTrafico);
+        const tot = totalesTrafico(candidatos, agenteFiltro);
+        const nombreFiltro = agenteFiltro ? (agenteFiltro === user.id ? user.nombre : nombreUsuarioPorId(agenteFiltro, usuarios || USUARIOS_REALES)) : "";
+        return (
+          <Card style={{ marginBottom: 14 }}>
+            <CornerFrame color={COLORS.neonAmber} size={12} thickness={2} />
+            <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, letterSpacing: 1 }}>
+              {agenteFiltro ? tr("PERSONAS EN TRÁFICO DE {nombre}", { nombre: String(nombreFiltro || "").toUpperCase() }) : tr("TOTAL DE PERSONAS EN TRÁFICO")}
+            </div>
+            <div style={{ fontFamily: FONT_DISPLAY, fontSize: 34, color: COLORS.neonAmber }}>{tot.total}</div>
+            {tot.desechados > 0 && (
+              <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted }}>{tr("Incluye {n} desechados", { n: tot.desechados })}</div>
+            )}
+            {!agenteFiltro && agentesDisponibles.length > 0 && (
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+                {totalesPorAgente(candidatos, agentesDisponibles).map((a) => (
+                  <button key={a.id} onClick={() => { setFiltroAgenteTrafico(a.id); setMostrarAnteriores(false); }} title={tr("Ver por día")}
+                    style={{ background: "transparent", border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "5px 10px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 12, cursor: "pointer" }}>
+                    {a.nombre}: <b>{a.total}</b>
+                  </button>
+                ))}
+              </div>
+            )}
+            {agenteFiltro && (
+              <div style={{ marginTop: 10 }}>
+                <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: COLORS.textMuted, letterSpacing: 1, marginBottom: 6 }}>{tr("POR DÍA (día en que le llegó)")}</div>
+                {tot.porDia.length === 0 && <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted }}>{tr("No tiene contactos en Tráfico.")}</div>}
+                <div style={{ maxHeight: 260, overflowY: "auto" }}>
+                  {tot.porDia.map((d) => (
+                    <div key={d.fecha} onClick={() => { if (d.fecha !== "sin fecha") { setFechaSeleccionada(d.fecha); setMostrarAnteriores(false); } }}
+                      style={{ display: "flex", justifyContent: "space-between", padding: "6px 8px", borderBottom: `1px solid ${COLORS.border}`, cursor: "pointer", background: d.fecha === fechaSeleccionada ? COLORS.neonAmber + "22" : "transparent", fontFamily: FONT_MONO, fontSize: 13, color: COLORS.white }}>
+                      <span>{d.fecha === "sin fecha" ? tr("Sin fecha") : new Date(d.fecha + "T12:00:00").toLocaleDateString(localeFechas(), { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" })}</span>
+                      <b>{d.cantidad}</b>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </Card>
+        );
+      })()}
 
       <Card style={{ marginBottom: 14 }}>
         <CornerFrame color={COLORS.neonBlue} size={12} thickness={2} />
