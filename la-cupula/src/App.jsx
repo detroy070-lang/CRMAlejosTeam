@@ -386,35 +386,156 @@ const IDIOMAS_CONOCIDOS = [
   { match: /criollo|creole/i, label: "Criollo" },
 ];
 
-// Extrae nombre, teléfono, idiomas y experiencia de un bloque de texto de un mensaje individual.
+// ===== Edad y país (lectura de datos) =====
+// Funciones puras: solo LEEN texto y devuelven un valor. No guardan nada.
+// Indicativos telefónicos → país (en español). Se revisan del más largo al más corto
+// para que +1809 (Rep. Dominicana) gane sobre +1 (EE.UU./Canadá).
 const CODIGOS_PAIS = [
-  { code: "+1809", pais: "Rep. Dominicana" },
-  { code: "+1829", pais: "Rep. Dominicana" },
-  { code: "+1849", pais: "Rep. Dominicana" },
-  { code: "+595", pais: "Paraguay" },
-  { code: "+380", pais: "Ucrania" },
-  { code: "+593", pais: "Ecuador" },
-  { code: "+591", pais: "Bolivia" },
-  { code: "+57", pais: "Colombia" },
-  { code: "+34", pais: "España" },
-  { code: "+39", pais: "Italia" },
-  { code: "+51", pais: "Perú" },
-  { code: "+58", pais: "Venezuela" },
-  { code: "+52", pais: "México" },
-  { code: "+54", pais: "Argentina" },
-  { code: "+56", pais: "Chile" },
-  { code: "+1", pais: "EE.UU./Canadá" },
-  { code: "+7", pais: "Rusia" },
+  { code: "+1809", pais: "Rep. Dominicana" }, { code: "+1829", pais: "Rep. Dominicana" }, { code: "+1849", pais: "Rep. Dominicana" },
+  { code: "+1787", pais: "Puerto Rico" }, { code: "+1939", pais: "Puerto Rico" },
+  { code: "+1876", pais: "Jamaica" }, { code: "+1868", pais: "Trinidad y Tobago" },
+  { code: "+380", pais: "Ucrania" }, { code: "+375", pais: "Bielorrusia" }, { code: "+373", pais: "Moldavia" },
+  { code: "+370", pais: "Lituania" }, { code: "+371", pais: "Letonia" }, { code: "+372", pais: "Estonia" },
+  { code: "+351", pais: "Portugal" }, { code: "+353", pais: "Irlanda" }, { code: "+359", pais: "Bulgaria" },
+  { code: "+374", pais: "Armenia" }, { code: "+995", pais: "Georgia" }, { code: "+994", pais: "Azerbaiyán" },
+  { code: "+998", pais: "Uzbekistán" }, { code: "+996", pais: "Kirguistán" }, { code: "+992", pais: "Tayikistán" },
+  { code: "+971", pais: "Emiratos Árabes" }, { code: "+972", pais: "Israel" }, { code: "+420", pais: "Rep. Checa" },
+  { code: "+421", pais: "Eslovaquia" },
+  { code: "+501", pais: "Belice" }, { code: "+502", pais: "Guatemala" }, { code: "+503", pais: "El Salvador" },
+  { code: "+504", pais: "Honduras" }, { code: "+505", pais: "Nicaragua" }, { code: "+506", pais: "Costa Rica" },
+  { code: "+507", pais: "Panamá" }, { code: "+509", pais: "Haití" },
+  { code: "+591", pais: "Bolivia" }, { code: "+592", pais: "Guyana" }, { code: "+593", pais: "Ecuador" },
+  { code: "+595", pais: "Paraguay" }, { code: "+597", pais: "Surinam" }, { code: "+598", pais: "Uruguay" },
+  { code: "+53", pais: "Cuba" }, { code: "+51", pais: "Perú" }, { code: "+52", pais: "México" }, { code: "+54", pais: "Argentina" },
+  { code: "+55", pais: "Brasil" }, { code: "+56", pais: "Chile" }, { code: "+57", pais: "Colombia" }, { code: "+58", pais: "Venezuela" },
+  { code: "+30", pais: "Grecia" }, { code: "+31", pais: "Países Bajos" }, { code: "+32", pais: "Bélgica" }, { code: "+33", pais: "Francia" },
+  { code: "+34", pais: "España" }, { code: "+36", pais: "Hungría" }, { code: "+39", pais: "Italia" }, { code: "+40", pais: "Rumania" },
+  { code: "+41", pais: "Suiza" }, { code: "+43", pais: "Austria" }, { code: "+44", pais: "Reino Unido" }, { code: "+45", pais: "Dinamarca" },
+  { code: "+46", pais: "Suecia" }, { code: "+47", pais: "Noruega" }, { code: "+48", pais: "Polonia" }, { code: "+49", pais: "Alemania" },
+  { code: "+90", pais: "Turquía" }, { code: "+20", pais: "Egipto" }, { code: "+27", pais: "Sudáfrica" },
+  { code: "+61", pais: "Australia" }, { code: "+63", pais: "Filipinas" }, { code: "+81", pais: "Japón" }, { code: "+86", pais: "China" },
+  { code: "+91", pais: "India" },
+  { code: "+1", pais: "EE.UU./Canadá" }, { code: "+7", pais: "Rusia" },
 ].sort((a, b) => b.code.length - a.code.length);
 
+// Solo se usa el indicativo cuando el número viene con "+" o con el código completo
+// (10 dígitos o menos sin "+" suele ser un número local y no dice nada del país).
 function detectarPaisPorTelefono(telefono) {
-  const limpio = "+" + telefono.replace(/[^\d]/g, "");
+  const txt = String(telefono == null ? "" : telefono).trim();
+  const dig = txt.replace(/[^\d]/g, "");
+  if (!dig) return "";
+  const conMas = /^\s*(\+|00)/.test(txt);
+  if (!conMas && dig.length <= 10) return "";
+  const limpio = "+" + (txt.trim().startsWith("00") ? dig.slice(2) : dig);
   for (const c of CODIGOS_PAIS) {
     if (limpio.startsWith(c.code)) return c.pais;
   }
   return "";
 }
 
+// Nombres de país como pueden venir en los mensajes (ucraniano, ruso, inglés, español) → español.
+const NOMBRES_PAIS = [
+  [/^(колумб|colomb)/, "Colombia"], [/^(україн|украин|ukrain|ucran)/, "Ucrania"], [/^(мексик|mexic|méxic)/, "México"],
+  [/^(венесуел|venezuel)/, "Venezuela"], [/^(перу|peru|perú)$/, "Perú"], [/^(еквадор|эквадор|ecuador)/, "Ecuador"],
+  [/^(болів|болив|bolivi)/, "Bolivia"], [/^(чил|chile)/, "Chile"], [/^(аргентин|argentin)/, "Argentina"],
+  [/^(парагва|paragu)/, "Paraguay"], [/^(уругва|urugu)/, "Uruguay"], [/^(бразил|brasil|brazil)/, "Brasil"],
+  [/^(іспан|испан|spain|españa|espana)/, "España"], [/^(італ|итал|ital)/, "Italia"], [/^(домінік|доминик|dominic|rep\.? dominicana|república dominicana|republica dominicana)/, "Rep. Dominicana"],
+  [/^(куба|cuba)$/, "Cuba"], [/^(панам|panam)/, "Panamá"], [/^(коста|costa rica)/, "Costa Rica"], [/^(гватемал|guatemal)/, "Guatemala"],
+  [/^(гондурас|hondur)/, "Honduras"], [/^(сальвадор|el salvador|salvador)$/, "El Salvador"], [/^(нікарагуа|никарагуа|nicaragu)/, "Nicaragua"],
+  [/^(польщ|польш|poland|polonia)/, "Polonia"], [/^(німеч|германи|germany|alemania)/, "Alemania"], [/^(росі|росси|russia|rusia)/, "Rusia"],
+  [/^(сша|usa|eeuu|ee\.uu|estados unidos|united states)/, "EE.UU."], [/^(канад|canad)/, "Canadá"], [/^(португал|portugal)/, "Portugal"],
+  [/^(молдов|moldov|moldavia)/, "Moldavia"], [/^(білорус|беларус|belarus|bielorrusia)/, "Bielorrusia"], [/^(грузі|грузи|georgia)$/, "Georgia"],
+  [/^(казахстан|kazakh|kazaj)/, "Kazajistán"], [/^(франц|france|francia)/, "Francia"], [/^(туреччин|турци|turkey|turqu)/, "Turquía"],
+];
+function paisEnEspanol(texto) {
+  const t = String(texto == null ? "" : texto).trim().toLowerCase().replace(/[.,;]+$/, "");
+  if (!t) return "";
+  for (const [re, pais] of NOMBRES_PAIS) if (re.test(t)) return pais;
+  return "";
+}
+// "+57", "57", "+1 809" → es solo un indicativo, no una ciudad.
+function esSoloIndicativo(texto) { return /^\s*\+?\s*\d{1,4}([\s-]\d{1,4})?\s*$/.test(String(texto == null ? "" : texto)); }
+
+// Lo que dice el campo de ciudad/lugar ("Медельїн, Колумбія", "Kyiv", "Colombia", "+57").
+// Devuelve { ciudad, pais } en el mejor intento.
+function separarLugar(texto) {
+  const t = String(texto == null ? "" : texto).replace(/\s+/g, " ").trim();
+  if (!t) return { ciudad: "", pais: "" };
+  if (esSoloIndicativo(t)) return { ciudad: "", pais: detectarPaisPorTelefono("+" + t.replace(/\D/g, "") + "0000000000") };
+  const partes = t.split(/\s*[,/(\)]\s*|\s+-\s+/).map((p) => p.trim()).filter(Boolean);
+  let ciudad = "", pais = "";
+  for (const p of partes) {
+    const comoPais = paisEnEspanol(p);
+    if (comoPais) { if (!pais) pais = comoPais; }
+    else if (!ciudad && !esSoloIndicativo(p)) ciudad = p;
+  }
+  return { ciudad, pais };
+}
+
+// Meses en español, inglés, ucraniano y ruso (también en genitivo: "12 березня 1995").
+const MESES = [
+  [1, /^(ene|jan|січ|янв)/], [2, /^(feb|лют|фев)/], [3, /^(mar(?!t?es)|берез|мар)/], [4, /^(abr|apr|квіт|апр)/],
+  [5, /^(may|трав|мая|май)/], [6, /^(jun|червн|июн)/], [7, /^(jul|лип|июл)/], [8, /^(ago|aug|серп|авг)/],
+  [9, /^(sep|set|верес|сен)/], [10, /^(oct|жовт|окт)/], [11, /^(nov|листоп|ноя)/], [12, /^(dic|dec|груд|дек)/],
+];
+function mesPorNombre(palabra) {
+  const w = String(palabra || "").toLowerCase();
+  for (const [n, re] of MESES) if (re.test(w)) return n;
+  return 0;
+}
+function anioCompleto(y, hoy) {
+  if (y >= 100) return y;
+  const corte = hoy.getFullYear() % 100;
+  return y > corte ? 1900 + y : 2000 + y;
+}
+function fechaValida(y, m, d) {
+  if (!(y >= 1900 && m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null;
+  const f = new Date(y, m - 1, d);
+  return f.getMonth() === m - 1 ? { y, m, d } : null;
+}
+// Lee una fecha de nacimiento en los formatos comunes. Devuelve { y, m, d } o null.
+// 12.03.1995 · 12/03/1995 · 12-03-95 · 1995-03-12 · 12 березня 1995 · 12 de marzo de 1995 · March 12, 1995
+function leerFechaNacimiento(texto, hoy = new Date()) {
+  const t = String(texto == null ? "" : texto).toLowerCase().replace(/\s+/g, " ").trim();
+  if (!t) return null;
+  let m = t.match(/(\d{4})[./-](\d{1,2})[./-](\d{1,2})/);
+  if (m) return fechaValida(+m[1], +m[2], +m[3]);
+  m = t.match(/(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{2,4})(?!\d)/);
+  if (m) {
+    let a = +m[1], b = +m[2];
+    const y = anioCompleto(+m[3], hoy);
+    // Por defecto día/mes (así escriben en Ucrania y Latinoamérica); si no cabe, mes/día.
+    if (b > 12 && a <= 12) [a, b] = [b, a];
+    return fechaValida(y, b, a);
+  }
+  m = t.match(/(\d{1,2})(?:\s*(?:de|of))?\s+([a-zа-яіїєґáéíóú]+)\.?,?(?:\s*(?:de|del))?\s+(\d{2,4})(?!\d)/i);
+  if (m && mesPorNombre(m[2])) return fechaValida(anioCompleto(+m[3], hoy), mesPorNombre(m[2]), +m[1]);
+  m = t.match(/([a-zа-яіїєґáéíóú]+)\.?\s+(\d{1,2}),?\s+(\d{2,4})(?!\d)/i);
+  if (m && mesPorNombre(m[1])) return fechaValida(anioCompleto(+m[3], hoy), mesPorNombre(m[1]), +m[2]);
+  return null;
+}
+// Años cumplidos a la fecha "hoy". "" si no se entiende o la edad no tiene sentido.
+function edadDesdeFecha(texto, hoy = new Date()) {
+  const f = leerFechaNacimiento(texto, hoy);
+  if (!f) return "";
+  let edad = hoy.getFullYear() - f.y;
+  const mes = hoy.getMonth() + 1, dia = hoy.getDate();
+  if (mes < f.m || (mes === f.m && dia < f.d)) edad -= 1;
+  return edad >= 14 && edad <= 100 ? String(edad) : "";
+}
+// El dato de "Edad" puede ser ya una edad ("25", "25 років", "25 años") o una fecha de nacimiento.
+function edadDesdeTexto(texto, hoy = new Date()) {
+  const t = String(texto == null ? "" : texto).trim();
+  if (!t) return "";
+  const porFecha = edadDesdeFecha(t, hoy);
+  if (porFecha) return porFecha;
+  const m = t.match(/^(\d{2})(?!\d)(?:\s*(?:años|anos|років|роки|рік|лет|года|год|years?|y\.?o\.?))?\s*$/i);
+  if (m && +m[1] >= 14 && +m[1] <= 100) return m[1];
+  return "";
+}
+// ===== Fin edad y país =====
+
+// Extrae nombre, teléfono, idiomas, experiencia, fecha de nacimiento y ciudad de un mensaje individual.
 function parseMensajeIndividual(bloqueOriginal) {
   const bloque = bloqueOriginal.trim();
   if (!bloque) return null;
@@ -427,6 +548,9 @@ function parseMensajeIndividual(bloqueOriginal) {
   let idiomas = "";
   let experienciaValor = "";
   let experienciaEncontrada = false;
+  let nacimiento = "";
+  let lugar = "";
+  const lineasFecha = new Set();
 
   // Recorre línea por línea — mucho más confiable que una expresión sobre todo el bloque.
   // Regla principal (la que pediste): la línea que contenga "ім" (así se ve "Ім'я" en minúscula,
@@ -449,6 +573,13 @@ function parseMensajeIndividual(bloqueOriginal) {
     } else if (!experienciaEncontrada && (lower.includes("досвід") || lower.includes("experiencia"))) {
       experienciaValor = valor;
       experienciaEncontrada = true;
+    } else if (/народж|рожден|nacimiento|nacim|birth|^вік\b|^возраст|^edad\b|^age\b/.test(lower)) {
+      // "Дата народження: 12.03.1995" (o "Вік: 25"). Se guarda tal cual; la edad se calcula al copiar.
+      if (!nacimiento && valor) nacimiento = valor;
+      lineasFecha.add(linea);
+    } else if (!lugar && /міст|город|ciudad|city|проживан|місце|країн|страна|^pa[ií]s\b|^country\b|локац|ubicaci|resid/.test(lower) && valor) {
+      // "Місто: Медельїн" / "Країна: Колумбія" / "Ciudad: Bogotá".
+      lugar = valor;
     }
   });
 
@@ -456,7 +587,9 @@ function parseMensajeIndividual(bloqueOriginal) {
   // usa el de WhatsApp/Telegram o cualquier número largo que aparezca en el mensaje.
   let telefono = (telefonoMovil || telefonoOtro || "").replace(/\s{2,}/g, " ").trim();
   if (!telefono) {
-    const m = bloque.match(/(\+?\d[\d\s().-]{6,}\d)/);
+    // La línea de la fecha de nacimiento se salta: "12.03.1995" también parece un número.
+    const sinFecha = lineas.filter((l) => !lineasFecha.has(l)).join("\n");
+    const m = sinFecha.match(/(\+?\d[\d\s().-]{6,}\d)/);
     telefono = m ? m[0].trim() : "";
   }
   if (!telefono) return null; // sin teléfono, no es un mensaje de candidato válido
@@ -485,7 +618,11 @@ function parseMensajeIndividual(bloqueOriginal) {
   nombre = nombre.replace(/^[-•*]\s*/, "").trim();
   if (!nombre) nombre = "Sin nombre";
 
-  return { nombre, telefono, pais, idiomas, experiencia };
+  // Fecha de nacimiento y ciudad quedan en el comentario de importación (igual que con la hoja),
+  // así "Copiar para Google Sheets" puede calcular la edad y poner la ciudad.
+  const notas = [nacimiento && `Fecha de nacimiento: ${nacimiento}`, lugar && `Ciudad: ${lugar}`].filter(Boolean).join(" · ");
+
+  return { nombre, telefono, pais, idiomas, experiencia, ...(notas ? { notas } : {}) };
 }
 
 // Divide el texto pegado (varios mensajes de Telegram) en bloques individuales y los parsea.
@@ -1858,27 +1995,49 @@ function estadoParaExportar(c) {
   return "";
 }
 function celdaSheets(v) { return String(v == null ? "" : v).replace(/[\t\r\n]+/g, " ").trim(); }
-// La edad, la ciudad y la información de la hoja quedaron en el comentario de la importación
-// ("Edad: 25 · Ciudad: Medellín · Tiene experiencia"). Aquí se separan otra vez.
+// La edad (o fecha de nacimiento), la ciudad y la información quedaron en el comentario de la
+// importación ("Edad: 25 · Ciudad: Medellín · Tiene experiencia" o
+// "Fecha de nacimiento: 12.03.1995 · Ciudad: Київ"). Aquí se separan otra vez.
 function datosDeImportacion(c) {
   const com = ((c && c.comentarios) || []).find((x) => x && x.autorId === "importacion");
   const partes = com ? String(com.texto || "").split(" · ") : [];
-  let edad = "", ciudad = "";
+  let edad = "", nacimiento = "", ciudad = "";
   const resto = [];
   for (const p of partes) {
-    const m = p.match(/^(Edad|Ciudad):\s*(.*)$/);
+    const m = p.match(/^(Edad|Ciudad|Fecha de nacimiento):\s*(.*)$/);
     if (m && m[1] === "Edad" && !edad) edad = m[2];
+    else if (m && m[1] === "Fecha de nacimiento" && !nacimiento) nacimiento = m[2];
     else if (m && m[1] === "Ciudad" && !ciudad) ciudad = m[2];
     else if (p.trim()) resto.push(p.trim());
   }
-  return { edad, ciudad, informacion: resto.join(" · ") };
+  return { edad, nacimiento, ciudad, informacion: resto.join(" · ") };
 }
-function filaParaSheets(c) {
+// Edad en años cumplidos HOY: sale de la fecha de nacimiento si la hay; si no, del dato de edad.
+function edadParaSheets(c, d, hoy) {
+  for (const v of [c.fechaNacimiento, d.nacimiento, c.edad, d.edad]) {
+    const e = edadDesdeTexto(v, hoy);
+    if (e) return e;
+  }
+  return "";
+}
+// Ciudad: la ciudad real si el contacto la trae; si no, el país (del texto o del indicativo del teléfono).
+// Nunca deja solo un indicativo como "+57".
+function ciudadParaSheets(c, d) {
+  let ciudad = "", pais = "";
+  for (const v of [c.ciudad, d.ciudad, c.pais]) {
+    const l = separarLugar(v);
+    if (!ciudad && l.ciudad) ciudad = l.ciudad;
+    if (!pais && l.pais) pais = l.pais;
+  }
+  if (ciudad) return ciudad;
+  return pais || detectarPaisPorTelefono(c.telefono);
+}
+function filaParaSheets(c, hoy = new Date()) {
   const d = datosDeImportacion(c);
   const informacion = [d.informacion, c.experiencia, estadoParaExportar(c)].filter((x) => x && String(x).trim()).join(" · ");
-  return [c.nombre, c.edad || d.edad, c.idiomas, c.ciudad || d.ciudad || c.pais, c.telefono, informacion].map(celdaSheets).join("\t");
+  return [c.nombre, edadParaSheets(c, d, hoy), c.idiomas, ciudadParaSheets(c, d), c.telefono, informacion].map(celdaSheets).join("\t");
 }
-function textoParaSheets(candidatos) { return (candidatos || []).map(filaParaSheets).join("\n"); }
+function textoParaSheets(candidatos, hoy = new Date()) { return (candidatos || []).map((c) => filaParaSheets(c, hoy)).join("\n"); }
 // ===== Fin copiar para Google Sheets =====
 
 // ===== Importar tabla de Tráfico =====

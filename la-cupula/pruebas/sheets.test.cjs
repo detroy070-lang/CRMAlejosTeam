@@ -6,7 +6,9 @@ const assert = require('assert')
 const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'App.jsx'), 'utf8')
 const desde = app.indexOf('// ===== Copiar para Google Sheets =====')
 const hasta = app.indexOf('// ===== Fin copiar para Google Sheets =====')
-const S = new Function(app.slice(desde, hasta) + '\nreturn { filaParaSheets, textoParaSheets };')()
+const edadDesde = app.indexOf('// ===== Edad y país (lectura de datos) =====')
+const edadHasta = app.indexOf('// ===== Fin edad y país =====')
+const S = new Function(app.slice(edadDesde, edadHasta) + app.slice(desde, hasta) + '\nreturn { filaParaSheets, textoParaSheets };')()
 
 // 1) Importado de la hoja: edad, ciudad e información salen del comentario de importación.
 const importado = {
@@ -30,4 +32,27 @@ const raro = { nombre: 'Ana\tRara', telefono: '1', comentarios: [{ autorId: 'imp
 assert.deepStrictEqual(S.filaParaSheets(raro).split('\t'), ['Ana Rara', '', '', '', '1', 'Línea 1 Línea 2'])
 assert.strictEqual(S.textoParaSheets([importado, telegram]).split('\n').length, 2)
 console.log('OK 3: celdas limpias')
+
+// 4) Edad calculada desde la fecha de nacimiento del mensaje en ucraniano.
+const HOY = new Date(2026, 11, 9) // 9 de diciembre de 2026
+const ucraniano = {
+  nombre: 'Olena Prueba', telefono: '+380 50 000 0001', pais: 'Ucrania', idiomas: 'Ucraniano',
+  comentarios: [{ autorId: 'importacion', texto: 'Fecha de nacimiento: 10.12.1995 · Ciudad: Київ' }],
+}
+assert.deepStrictEqual(S.filaParaSheets(ucraniano, HOY).split('\t').slice(0, 4), ['Olena Prueba', '30', 'Ucraniano', 'Київ'])
+// Fecha mal escrita → Edad vacía (no inventa).
+const malaFecha = { telefono: '+57 300 000 0002', comentarios: [{ autorId: 'importacion', texto: 'Fecha de nacimiento: pronto' }] }
+assert.strictEqual(S.filaParaSheets(malaFecha, HOY).split('\t')[1], '')
+console.log('OK 4: edad desde fecha de nacimiento')
+
+// 5) Ciudad nunca queda como indicativo; si no hay ciudad, se usa el país del teléfono.
+const soloIndicativo = { telefono: '+57 300 000 0003', comentarios: [{ autorId: 'importacion', texto: 'Ciudad: +57' }] }
+assert.strictEqual(S.filaParaSheets(soloIndicativo, HOY).split('\t')[3], 'Colombia')
+const sinNada = { telefono: '+1 809 555 0000' }
+assert.strictEqual(S.filaParaSheets(sinNada, HOY).split('\t')[3], 'Rep. Dominicana')
+const ciudadYPais = { telefono: '+57 300 000 0004', pais: 'Colombia', comentarios: [{ autorId: 'importacion', texto: 'Ciudad: Медельїн, Колумбія' }] }
+assert.strictEqual(S.filaParaSheets(ciudadYPais, HOY).split('\t')[3], 'Медельїн')
+const paisUcraniano = { telefono: '@usuario', comentarios: [{ autorId: 'importacion', texto: 'Ciudad: Колумбія' }] }
+assert.strictEqual(S.filaParaSheets(paisUcraniano, HOY).split('\t')[3], 'Colombia')
+console.log('OK 5: ciudad / país')
 console.log('TODO OK')
