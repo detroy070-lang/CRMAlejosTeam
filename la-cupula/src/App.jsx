@@ -566,6 +566,44 @@ function edadDesdeTexto(texto, hoy = new Date()) {
   if (m && +m[1] >= 14 && +m[1] <= 100) return m[1];
   return "";
 }
+// Banderitas: dos "letras regionales" (🇨🇴 = C + O). Se pasan a país en español.
+const PAIS_POR_ISO = {
+  CO: "Colombia", VE: "Venezuela", EC: "Ecuador", PE: "Perú", MX: "México", AR: "Argentina", CL: "Chile",
+  BO: "Bolivia", PY: "Paraguay", UY: "Uruguay", BR: "Brasil", DO: "Rep. Dominicana", CU: "Cuba", PR: "Puerto Rico",
+  PA: "Panamá", CR: "Costa Rica", GT: "Guatemala", HN: "Honduras", SV: "El Salvador", NI: "Nicaragua", HT: "Haití",
+  ES: "España", IT: "Italia", PT: "Portugal", FR: "Francia", DE: "Alemania", GB: "Reino Unido", PL: "Polonia",
+  UA: "Ucrania", RU: "Rusia", MD: "Moldavia", BY: "Bielorrusia", GE: "Georgia", KZ: "Kazajistán", TR: "Turquía",
+  US: "EE.UU.", CA: "Canadá",
+};
+function banderas(texto) {
+  const out = [];
+  const re = /([\u{1F1E6}-\u{1F1FF}])([\u{1F1E6}-\u{1F1FF}])/gu;
+  let m;
+  while ((m = re.exec(String(texto || "")))) {
+    out.push(String.fromCharCode(m[1].codePointAt(0) - 0x1F1E6 + 65, m[2].codePointAt(0) - 0x1F1E6 + 65));
+  }
+  return out;
+}
+// Línea de encabezado del mensaje: "🇨🇴Cali Ісп БО🇪🇸".
+// La PRIMERA bandera es el país de la persona (la segunda suele ser el idioma, 🇪🇸 = español).
+// La ciudad son las palabras en letras latinas justo después de la primera bandera
+// ("Cali", "Santa Marta"); lo que viene en cirílico ("Ісп БО") son abreviaturas, no ciudad.
+function leerEncabezado(linea) {
+  const b = banderas(linea);
+  if (!b.length) return null;
+  const pais = PAIS_POR_ISO[b[0]] || "";
+  const resto = String(linea).replace(/^[^\u{1F1E6}-\u{1F1FF}]*[\u{1F1E6}-\u{1F1FF}]{2}/u, "");
+  const palabras = [];
+  for (const w of resto.trim().split(/\s+/)) {
+    if (!w || /[\u{1F1E6}-\u{1F1FF}]/u.test(w.slice(0, 2)) || /[А-Яа-яІіЇїЄєҐґ]/.test(w)) break;
+    const limpia = w.replace(/[\u{1F1E6}-\u{1F1FF}].*$/u, "").replace(/[^A-Za-zÁÉÍÓÚÑÜáéíóúñü.'-]/g, "");
+    if (!limpia) break;
+    palabras.push(limpia);
+    if (/[\u{1F1E6}-\u{1F1FF}]/u.test(w)) break;
+  }
+  const ciudad = palabras.join(" ").replace(/^[.'-]+|[.'-]+$/g, "");
+  return { pais, ciudad: /[A-Za-zÁÉÍÓÚÑáéíóúñ]{2,}/.test(ciudad) ? ciudad : "" };
+}
 // ===== Fin edad y país =====
 
 // ===== Nombres (lectura de datos) =====
@@ -622,6 +660,9 @@ function parseMensajeIndividual(bloqueOriginal) {
   const lineasFecha = new Set();
 
   let nombreDudoso = "";
+  let encabezado = null;
+  let experienciaTexto = "";
+  let contactoTelegram = "";
   // Recorre línea por línea — mucho más confiable que una expresión sobre todo el bloque.
   // El nombre sale SOLO de la línea que empieza con la etiqueta del nombre ("Ім'я:", "Nombre:"…).
   lineas.forEach((linea) => {
@@ -629,20 +670,27 @@ function parseMensajeIndividual(bloqueOriginal) {
     const idxColon = linea.indexOf(":");
     const valor = idxColon !== -1 ? linea.slice(idxColon + 1).trim() : "";
 
-    if (esLineaNombre(linea)) {
+    if (!encabezado && !esLineaNombre(linea) && banderas(linea).length) {
+      // "🇨🇴Cali Ісп БО🇪🇸" → país por la bandera y ciudad.
+      encabezado = leerEncabezado(linea);
+    } else if (esLineaNombre(linea)) {
       if (!nombre && nombreCreible(valor)) nombre = valor;
       else if (!nombre && !nombreDudoso && valor) nombreDudoso = valor;
     } else if (lower.includes("мобільн") || lower.includes("móvil") || lower.includes("movil") || lower.includes("celular")) {
       const tel = buscarTelefono(valor || linea);
       if (tel) telefonoMovil = tel;
     } else if (lower.includes("вотс") || lower.includes("телеграм") || lower.includes("whatsapp") || lower.includes("telegram")) {
+      // "Актуальний номер Telegram/WhatsApp : Wpp 3207517478" (o "@usuario"). Solo se usa si no hay Мобільний.
       const tel = buscarTelefono(valor || linea);
       if (tel) telefonoOtro = tel;
+      else if (!contactoTelegram) { const h = (valor || linea).match(/@[A-Za-z][\w.]{3,31}/); if (h) contactoTelegram = h[0]; }
     } else if (!idiomas && (lower.includes("мов") || lower.includes("idioma"))) {
       idiomas = valor;
     } else if (!experienciaEncontrada && (lower.includes("досвід") || lower.includes("experiencia"))) {
       experienciaValor = valor;
       experienciaEncontrada = true;
+      // El detalle ("Más de 2 años") va a Información; un simple "так"/"sí"/"no" no agrega nada.
+      if (!/^(так|ні|нет|да|s[ií]|no|yes)\.?$/i.test(valor.trim())) experienciaTexto = valor;
     } else if (/народж|рожден|nacimiento|nacim|birth|^д\.\s?н\.|^(вік|возраст|edad|age)(?![a-zа-яіїєґ])/.test(lower) || tieneFormaDeFecha(valor || linea)) {
       // "Дата народження: 12.03.1995" (o "Вік: 25", o una línea que es solo una fecha).
       // Se guarda tal cual; la edad se calcula al copiar. Esta línea NUNCA se usa como teléfono.
@@ -656,7 +704,7 @@ function parseMensajeIndividual(bloqueOriginal) {
 
   // Teléfono: prioriza el que trae indicativo completo (Móvil/Мобільний), y si no hay,
   // usa el de WhatsApp/Telegram o cualquier número largo que aparezca en el mensaje.
-  let telefono = (telefonoMovil || telefonoOtro || "").replace(/\s{2,}/g, " ").trim();
+  let telefono = (telefonoMovil || telefonoOtro || contactoTelegram || "").replace(/\s{2,}/g, " ").trim();
   if (!telefono) {
     // La línea de la fecha de nacimiento se salta: "12.03.1995" también parece un número.
     const sinFecha = lineas.filter((l) => !lineasFecha.has(l)).join("\n");
@@ -665,7 +713,8 @@ function parseMensajeIndividual(bloqueOriginal) {
   if (!telefono) return { omitido: true, motivo: "no tiene un número de teléfono claro", resumen: resumenMensaje(bloque) };
 
   // País: se detecta automáticamente por el indicativo telefónico, no por texto.
-  const pais = detectarPaisPorTelefono(telefono);
+  // País: primero la bandera del encabezado (dice de dónde es la persona); si no hay, el indicativo.
+  const pais = (encabezado && encabezado.pais) || detectarPaisPorTelefono(telefono);
 
   // Idiomas: si no vino de una etiqueta explícita, busca nombres de idiomas conocidos en todo el bloque.
   if (!idiomas) {
@@ -692,7 +741,12 @@ function parseMensajeIndividual(bloqueOriginal) {
 
   // Fecha de nacimiento y ciudad quedan en el comentario de importación (igual que con la hoja),
   // así "Copiar para Google Sheets" puede calcular la edad y poner la ciudad.
-  const notas = [nacimiento && `Fecha de nacimiento: ${nacimiento}`, lugar && `Ciudad: ${lugar}`].filter(Boolean).join(" · ");
+  const ciudad = lugar || (encabezado && encabezado.ciudad) || "";
+  const notas = [
+    nacimiento && `Fecha de nacimiento: ${nacimiento}`,
+    ciudad && `Ciudad: ${ciudad}`,
+    experienciaTexto && `Experiencia en call center: ${experienciaTexto}`,
+  ].filter(Boolean).join(" · ");
 
   return { nombre, telefono, pais, idiomas, experiencia, ...(notas ? { notas } : {}), ...(revisar ? { revisar } : {}) };
 }
@@ -2108,7 +2162,8 @@ function ciudadParaSheets(c, d) {
 }
 function filaParaSheets(c, hoy = new Date()) {
   const d = datosDeImportacion(c);
-  const informacion = [d.informacion, c.experiencia, estadoParaExportar(c)].filter((x) => x && String(x).trim()).join(" · ");
+  const conDetalle = /Experiencia en call center:/.test(d.informacion);
+  const informacion = [d.informacion, conDetalle ? "" : c.experiencia, estadoParaExportar(c)].filter((x) => x && String(x).trim()).join(" · ");
   // Si lo guardado como teléfono no parece un teléfono (por ejemplo una fecha), no se pone en la
   // columna de teléfono: se deja vacía y el dato va a Información para revisarlo a mano.
   const telOk = esTelefonoCreible(c.telefono);
