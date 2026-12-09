@@ -65,7 +65,7 @@ console.log('OK 5: lugares')
 // 6) Mensaje de Telegram en ucraniano: guarda fecha de nacimiento y ciudad para el comentario de importación.
 const pDesde = app.indexOf('const IDIOMAS_CONOCIDOS')
 const pHasta = app.indexOf('function todayStr')
-const P = new Function(app.slice(pDesde, pHasta) + '\nreturn { parseMensajesTelegram };')()
+const P = new Function(app.slice(pDesde, pHasta) + '\nreturn { parseMensajesTelegram, analizarMensajesTelegram, nombreCreible, esLineaNombre };')()
 const msgs = P.parseMensajesTelegram([
   "🇺🇦",
   "Ім'я: Олена Тестова",
@@ -109,7 +109,43 @@ const casos8 = P.parseMensajesTelegram([
   "Дата народження: 01.02.2000",
 ].join("\n"))
 assert.strictEqual(casos8.length, 1) // "Solo Fecha" no tiene teléfono: no se inventa uno con la fecha
+assert.deepStrictEqual(P.analizarMensajesTelegram("Ім'я: Solo Fecha\nДата народження: 01.02.2000").omitidos, [{ resumen: "Ім'я: Solo Fecha / Дата народження: 01.02.2000", motivo: 'no tiene un número de teléfono claro' }])
 assert.strictEqual(casos8[0].telefono, '+57 300 000 0007')
 assert.strictEqual(casos8[0].notas, 'Fecha de nacimiento: 12.03.1995')
 console.log('OK 8: fecha y teléfono separados al importar')
+
+// 9) Nombres: solo de la línea "Ім'я:" / "Nombre:", nunca de "Німецька: B1", "Сімейний стан", "Імейл".
+const P9 = P.analizarMensajesTelegram([
+  '🇨🇴',
+  "Ім'я: Juan Prueba",
+  'Мови: Іспанська, Німецька',
+  'Німецька: B1',
+  'Сімейний стан: неодружений',
+  'Мобільний: +57 300 000 0020',
+  '',
+  '🇺🇦',
+  'Ім’я: Olena Prueba',
+  'Імейл: olena@prueba.com',
+  'Мобільний: +380 50 000 0021',
+  '',
+  'Імʼя: B1',
+  'Мобільний: +380 50 000 0022',
+  '',
+  'Nombre: Sin Telefono',
+  'Idiomas: Español',
+  '',
+  'ПІБ: Petro Prueba',
+  'Мобільний: +380 50 000 0023',
+].join('\n'))
+assert.deepStrictEqual(P9.contactos.map((c) => [c.nombre, c.telefono]), [
+  ['Juan Prueba', '+57 300 000 0020'], ['Olena Prueba', '+380 50 000 0021'], ['Sin nombre', '+380 50 000 0022'], ['Petro Prueba', '+380 50 000 0023'],
+])
+assert.ok(/B1/.test(P9.contactos[2].revisar))
+assert.ok(!P9.contactos[0].revisar)
+assert.deepStrictEqual(P9.omitidos, [{ resumen: 'Nombre: Sin Telefono / Idiomas: Español', motivo: 'no tiene un número de teléfono claro' }])
+for (const n of ['B1', 'c2', 'A12', '12345', 'olena@prueba.com', '+57 300', '12.03.1995', '', 'x']) assert.strictEqual(P.nombreCreible(n), false, n)
+for (const n of ['Juan Pérez', 'Олена Іваненко', "D'Artagnan", 'Ana María']) assert.strictEqual(P.nombreCreible(n), true, n)
+for (const l of ['Німецька: B1', 'Сімейний стан: x', 'Імейл: a@b.c', 'Дім: так']) assert.strictEqual(P.esLineaNombre(l), false, l)
+for (const l of ["Ім'я: X", 'Імя: X', 'Ім’я та прізвище: X', '👤 Ім\'я: X', 'Nombre: X', 'Nombre completo: X', 'ПІБ: X']) assert.strictEqual(P.esLineaNombre(l), true, l)
+console.log('OK 9: nombres y mensajes omitidos con motivo')
 console.log('TODO OK')
