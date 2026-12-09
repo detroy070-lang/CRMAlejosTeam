@@ -1592,19 +1592,10 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
 
   const [copiado, setCopiado] = useState(false);
 
-  const estadoParaExportar = (c) => {
-    if (c.enviadoEntrevista) return "Se envió a entrevista";
-    if (c.noInteresado) return "No interesado";
-    if (c.contestado) return "Contestó";
-    if (c.llamado) return "No contestó";
-    return "";
-  };
-
   // Copia todo de un solo clic. Esto NUNCA modifica ni borra nada de Tráfico —
   // solo LEE los datos para armar el texto, la lista de candidatos se queda exactamente igual.
   const exportarAGoogleSheets = () => {
-    const filas = filtrados.map((c) => [c.nombre, c.telefono, c.pais || "", c.experiencia || "", estadoParaExportar(c)].join("\t"));
-    const texto = filas.join("\n");
+    const texto = textoParaSheets(filtrados);
 
     const marcarCopiado = () => { setCopiado(true); setTimeout(() => setCopiado(false), 2500); };
 
@@ -1853,6 +1844,42 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
     </div>
   );
 }
+
+// ===== Copiar para Google Sheets =====
+// Arma las filas en el mismo orden que la tabla original de Tráfico:
+// Nombre | Edad | Idioma | Ciudad | Número de teléfono | Información
+// Solo LEE los datos: no cambia ni guarda nada. Si falta un dato, la celda queda vacía
+// para que las columnas no se corran al pegar.
+function estadoParaExportar(c) {
+  if (c.enviadoEntrevista) return "Se envió a entrevista";
+  if (c.noInteresado) return "No interesado";
+  if (c.contestado) return "Contestó";
+  if (c.llamado) return "No contestó";
+  return "";
+}
+function celdaSheets(v) { return String(v == null ? "" : v).replace(/[\t\r\n]+/g, " ").trim(); }
+// La edad, la ciudad y la información de la hoja quedaron en el comentario de la importación
+// ("Edad: 25 · Ciudad: Medellín · Tiene experiencia"). Aquí se separan otra vez.
+function datosDeImportacion(c) {
+  const com = ((c && c.comentarios) || []).find((x) => x && x.autorId === "importacion");
+  const partes = com ? String(com.texto || "").split(" · ") : [];
+  let edad = "", ciudad = "";
+  const resto = [];
+  for (const p of partes) {
+    const m = p.match(/^(Edad|Ciudad):\s*(.*)$/);
+    if (m && m[1] === "Edad" && !edad) edad = m[2];
+    else if (m && m[1] === "Ciudad" && !ciudad) ciudad = m[2];
+    else if (p.trim()) resto.push(p.trim());
+  }
+  return { edad, ciudad, informacion: resto.join(" · ") };
+}
+function filaParaSheets(c) {
+  const d = datosDeImportacion(c);
+  const informacion = [d.informacion, c.experiencia, estadoParaExportar(c)].filter((x) => x && String(x).trim()).join(" · ");
+  return [c.nombre, c.edad || d.edad, c.idiomas, c.ciudad || d.ciudad || c.pais, c.telefono, informacion].map(celdaSheets).join("\t");
+}
+function textoParaSheets(candidatos) { return (candidatos || []).map(filaParaSheets).join("\n"); }
+// ===== Fin copiar para Google Sheets =====
 
 // ===== Importar tabla de Tráfico =====
 // Para pegar filas copiadas de las hojas "Tráfico Empresa" / "Tráfico Propio" (Google Sheets copia
