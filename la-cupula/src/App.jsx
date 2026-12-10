@@ -1732,6 +1732,54 @@ function diaDeContacto(c) {
 }
 // ===== Fin día de un contacto =====
 
+// ===== Numeración del día (Tráfico como un libro) =====
+// Cada día es un libro que empieza en #1 para todo el equipo. Cada importación del líder es una
+// "tanda" (página): Tanda 1 = #1–#10, Tanda 2 sigue en #11, etc. El orden es el mismo de "Copiar
+// para Google Sheets" (tanda más vieja primero, agente A→Z, orden de llegada), así el número coincide
+// con la fila que se pega. Al importar se guarda numeroDia/tandaDia en el contacto para que el
+// número no se mueva nunca (aunque se borre alguien). Contactos viejos sin número guardado se
+// numeran aquí en el mismo orden. Los agregados a mano no entran en el libro. Solo LEE.
+function numeracionDelDia(candidatos, dia, nombreDeAgente = () => "") {
+  const delDia = (candidatos || []).filter((c) => c && c.loteId && !c.agregadoManual && diaDeContacto(c) === dia);
+  const ordenados = ordenarParaSheets(delDia, nombreDeAgente).map((c, i) => ({ c, i })).sort((a, b) => {
+    const la = Number(a.c.loteId) || 0, lb = Number(b.c.loteId) || 0;
+    if (la !== lb) return la - lb;
+    const na = Number(a.c.numeroDia), nb = Number(b.c.numeroDia);
+    if (na > 0 && nb > 0 && na !== nb) return na - nb;
+    return a.i - b.i;
+  }).map((x) => x.c);
+  const tandaDeLote = {};
+  let ultimaTanda = 0;
+  ordenados.forEach((c) => {
+    const l = String(c.loteId);
+    if (tandaDeLote[l]) return;
+    const guardada = Number(c.tandaDia);
+    const t = guardada > ultimaTanda ? guardada : ultimaTanda + 1;
+    tandaDeLote[l] = t;
+    ultimaTanda = t;
+  });
+  const porId = {};
+  let ultimoNumero = 0;
+  ordenados.forEach((c) => {
+    const guardado = Number(c.numeroDia);
+    const n = guardado > ultimoNumero ? guardado : ultimoNumero + 1;
+    porId[c.id] = { numero: n, tanda: tandaDeLote[String(c.loteId)] };
+    ultimoNumero = n;
+  });
+  return { porId, tandaDeLote, ultimoNumero, ultimaTanda };
+}
+// Números para una importación nueva: siguen después del último número del día.
+// Devuelve, para cada borrador (en su posición), { numeroDia, tandaDia }.
+function numerosParaImportacion(candidatos, borradores, loteId, nombreDeAgente = () => "") {
+  const previa = numeracionDelDia(candidatos, fechaLocal(loteId), nombreDeAgente);
+  const tandaDia = previa.ultimaTanda + 1;
+  const orden = ordenarParaSheets((borradores || []).map((b, i) => ({ id: i, loteId, agenteId: b.agenteId })), nombreDeAgente);
+  const res = [];
+  orden.forEach((x, k) => { res[x.id] = { numeroDia: previa.ultimoNumero + k + 1, tandaDia }; });
+  return res;
+}
+// ===== Fin numeración del día =====
+
 // ===== Totales de Tráfico (lógica) =====
 // Solo LEE la lista: cuántas personas hay en Tráfico (sin contar las de la papelera) y, por agente,
 // cuántas tiene cada día. El día es la fecha con la que el contacto entró a Tráfico (c.fecha =
@@ -1909,6 +1957,19 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
   // Copia todo de un solo clic. Esto NUNCA modifica ni borra nada de Tráfico —
   // solo LEE los datos para armar el texto, la lista de candidatos se queda exactamente igual.
   const nombreDeAgente = (id) => ((usuarios || []).find((u) => u.id === id) || {}).nombre || "";
+
+  // Libro del día: número de cada contacto (para todo el equipo) y número de cada tanda.
+  // Se calcula con TODOS los contactos del día, así el agente ve los mismos números que el líder.
+  const numeracion = numeracionDelDia(candidatos, fechaSeleccionada, nombreDeAgente);
+  const numeroDe = (c) => (numeracion.porId[c.id] || {}).numero;
+  const ordenarPorNumero = (lista) => [...lista].sort((a, b) => (numeroDe(a) || 1e9) - (numeroDe(b) || 1e9));
+  const etiquetaTanda = (loteKey) => {
+    const lista = gruposPorLote[loteKey] || [];
+    const nums = lista.map(numeroDe).filter(Boolean);
+    const desde = nums.length ? Math.min(...nums) : null, hasta = nums.length ? Math.max(...nums) : null;
+    const rango = desde == null ? "" : desde === hasta ? "#" + desde : "#" + desde + "–#" + hasta;
+    return tr("Tanda {t} · {hora} · {rango}", { t: numeracion.tandaDeLote[loteKey] || "?", hora: lista[0]?.loteHora || "?", rango });
+  };
   const exportarAGoogleSheets = (lista, clave) => {
     const texto = textoParaSheets(ordenarParaSheets(lista, nombreDeAgente));
 
@@ -1945,7 +2006,9 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
       <CornerFrame color={COLORS.steel} size={14} thickness={2} />
       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10 }}>
         <div>
-          <div style={{ fontSize: 15, color: COLORS.white, fontWeight: 700, fontFamily: FONT_BODY }}>{c.nombre}</div>
+          <div style={{ fontSize: 15, color: COLORS.white, fontWeight: 700, fontFamily: FONT_BODY }}>
+            {numeroDe(c) ? <span style={{ fontFamily: FONT_MONO, color: COLORS.neonAmber, marginRight: 8 }}>#{numeroDe(c)}</span> : null}{c.nombre}
+          </div>
           <div style={{ fontSize: 12, color: COLORS.textMuted, fontFamily: FONT_MONO }}>
             {c.telefono}{c.pais ? ` · ${c.pais}` : ""}{c.agenteId ? ` · ${tr("asignado a")} ${nombreUsuarioPorId(c.agenteId, USUARIOS_REALES)}` : ""}
           </div>
@@ -2185,13 +2248,28 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
         </div>
       )}
 
+      {lotesOrdenados.length > 0 && (
+        <Card style={{ marginBottom: 14 }}>
+          <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, letterSpacing: 1, marginBottom: 6 }}>
+            📖 {tr("LIBRO DE ESTE DÍA — cada tanda es una página, de la primera a la última")}
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            {[...lotesOrdenados].reverse().map((loteKey) => (
+              <Badge key={loteKey} color={loteKey === loteMasReciente ? COLORS.neonAmber : COLORS.steel}>
+                {etiquetaTanda(loteKey)}{loteKey === loteMasReciente ? " · " + tr("ÚLTIMA") : ""}
+              </Badge>
+            ))}
+          </div>
+        </Card>
+      )}
+
       {loteMasReciente && (
         <div style={{ marginBottom: 20 }}>
           <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonAmber, marginBottom: 10, letterSpacing: 1 }}>
-            🆕 {tr("ÚLTIMA TANDA")}{gruposPorLote[loteMasReciente][0]?.loteHora ? ` — ${tr("llegó a las {hora}", { hora: gruposPorLote[loteMasReciente][0].loteHora })}` : ""} · {tr(gruposPorLote[loteMasReciente].length === 1 ? "1 contacto" : "{n} contactos", { n: gruposPorLote[loteMasReciente].length })}
+            🆕 {tr("ÚLTIMA TANDA")} — {etiquetaTanda(loteMasReciente)} · {tr(gruposPorLote[loteMasReciente].length === 1 ? "1 contacto" : "{n} contactos", { n: gruposPorLote[loteMasReciente].length })}
             <span style={{ marginLeft: 10 }}><NeonButton small onClick={() => exportarAGoogleSheets(gruposPorLote[loteMasReciente], "lote-" + loteMasReciente)}>📋 {tr("Copiar esta tanda")}</NeonButton></span>
           </div>
-          {gruposPorLote[loteMasReciente].map(renderTarjetaCandidato)}
+          {ordenarPorNumero(gruposPorLote[loteMasReciente]).map(renderTarjetaCandidato)}
         </div>
       )}
 
@@ -2200,13 +2278,13 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
           <NeonButton small onClick={() => setMostrarAnteriores(!mostrarAnteriores)}>
             {mostrarAnteriores ? tr("Ocultar enviados anteriormente") : tr("Ver enviados anteriormente ({n} más, este día)", { n: totalAnteriores })}
           </NeonButton>
-          {mostrarAnteriores && lotesAnteriores.map((loteKey) => (
+          {mostrarAnteriores && [...lotesAnteriores].reverse().map((loteKey) => (
             <div key={loteKey} style={{ marginTop: 16 }}>
               <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 10, letterSpacing: 1 }}>
-                {tr("Tanda que llegó a las {hora}", { hora: gruposPorLote[loteKey][0]?.loteHora || "?" })} · {tr(gruposPorLote[loteKey].length === 1 ? "1 contacto" : "{n} contactos", { n: gruposPorLote[loteKey].length })}
+                {etiquetaTanda(loteKey)} · {tr(gruposPorLote[loteKey].length === 1 ? "1 contacto" : "{n} contactos", { n: gruposPorLote[loteKey].length })}
                 <span style={{ marginLeft: 10 }}><NeonButton small onClick={() => exportarAGoogleSheets(gruposPorLote[loteKey], "lote-" + loteKey)}>📋 {tr("Copiar esta tanda")}</NeonButton></span>
               </div>
-              {gruposPorLote[loteKey].map(renderTarjetaCandidato)}
+              {ordenarPorNumero(gruposPorLote[loteKey]).map(renderTarjetaCandidato)}
             </div>
           ))}
         </div>
@@ -2469,8 +2547,11 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
     if (!borradores || borradores.length === 0) return;
     const loteId = Date.now();
     const loteHora = new Date().toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+    const numeros = numerosParaImportacion(candidatos, borradores, loteId, nombreDe);
     const nuevos = borradores.map((b, i) => ({
       id: "c" + Date.now() + "_" + i,
+      numeroDia: numeros[i].numeroDia,
+      tandaDia: numeros[i].tandaDia,
       nombre: b.nombre || "Sin nombre",
       telefono: b.telefono,
       pais: b.pais || "",
