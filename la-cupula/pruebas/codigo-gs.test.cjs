@@ -11,10 +11,11 @@ function crearHoja() {
     filasMax: 4,
     getMaxRows: () => hoja.filasMax,
     insertRowsAfter: (_, n) => { hoja.filasMax += n },
+    deleteRow: (f) => { celdas.splice(f - 1, 1) },
     getLastRow: () => celdas.length,
     getRange: (fila, col, nf, nc) => ({
       getValues: () => celdas.slice(fila - 1, fila - 1 + nf).map((r) => r.slice(col - 1, col - 1 + nc)),
-      setValues: (vals) => { vals.forEach((v, i) => { celdas[fila - 1 + i] = v.slice() }) },
+      setValues: (vals) => { vals.forEach((v, i) => { const r = celdas[fila - 1 + i] || (celdas[fila - 1 + i] = []); v.forEach((x, j) => { r[col - 1 + j] = x }) }) },
       setDataValidation: (regla) => { hoja.validacion = { fila, col, nf, nc, regla } },
     }),
   }
@@ -61,6 +62,21 @@ assert.strictEqual(eva[1], '')
 assert.ok(/Reclutador por revisar: Alejo/.test(eva[7]))
 assert.ok(hoja.filasMax >= hoja.celdas.length)
 console.log('OK 2: sigue contando, no repite teléfonos y marca lo dudoso')
+
+// 3) Deshacer: borra solo filas con el mismo teléfono Y nombre, y vuelve a numerar sin huecos.
+r = G.doPost({ postData: { contents: JSON.stringify({ accion: 'borrar', filas: [
+  { id: 'b', nombre: 'Beto', telefono: '+573002223344' },
+  { id: 'x', nombre: 'Otro nombre', telefono: '+573003334455' }, // mismo teléfono que Caro, otro nombre: no se borra
+] }) } })
+assert.strictEqual(r.ok, true)
+assert.strictEqual(r.borrados, 1)
+assert.deepStrictEqual(r.recibidos, ['b', 'x'])
+assert.deepStrictEqual(hoja.celdas.slice(1).map((f) => [f[0], f[2]]), [[1, 'Ana'], [2, 'Caro'], [3, 'Dani'], [4, 'Eva']])
+assert.strictEqual(hoja.celdas[0][1], 'Reclutador') // la fila de títulos no se toca
+// y lo siguiente sigue en 5
+r = post([{ id: 'f', reclutador: 'Lucas', nombre: 'Fede', telefono: '+573009990000' }])
+assert.strictEqual(hoja.celdas[5][0], 5)
+console.log('OK 3: deshacer quita las filas correctas y renumera')
 
 assert.strictEqual(G.doGet().ok, true)
 console.log('TODO OK')

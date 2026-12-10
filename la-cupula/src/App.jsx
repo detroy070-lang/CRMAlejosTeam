@@ -9813,6 +9813,19 @@ export default function LaCupula() {
       const cfg = await fetchData(k("sheets_config"));
       const url = cfg && cfg.url;
       if (!url) return { sinEnlace: true };
+      // Primero lo que hay que BORRAR de la hoja (importaciones deshechas).
+      const porBorrar = (await fetchData(k("sheets_borrar"))) || [];
+      if (porBorrar.length > 0) {
+        setEstadoSheets({ ok: true, texto: tr("Quitando {n} de Google Sheets (importación deshecha)…", { n: porBorrar.length }) });
+        const respB = await fetch(url, { method: "POST", body: JSON.stringify({ accion: "borrar", filas: porBorrar }) });
+        const datosB = await respB.json();
+        if (!datosB || !datosB.ok) throw new Error((datosB && datosB.error) || "sin respuesta");
+        if (datosB.borrados === undefined) throw new Error(tr("el script de la hoja es viejo: pega el nuevo y publica una versión nueva"));
+        const listos = new Set(datosB.recibidos || porBorrar.map((f) => f.id));
+        const actual = (await fetchData(k("sheets_borrar"))) || [];
+        await saveData(k("sheets_borrar"), actual.filter((f) => !listos.has(f.id)));
+        setEstadoSheets({ ok: true, texto: tr("Google Sheets: {n} filas quitadas (importación deshecha).", { n: datosB.borrados }) });
+      }
       const pendientes = (candidatosRef.current || []).filter((c) => c.sheetsPendiente && !c.eliminado);
       if (pendientes.length === 0) return { ok: true, nada: true };
       setEstadoSheets({ ok: true, texto: tr("Enviando {n} a Google Sheets…", { n: pendientes.length }) });
@@ -9830,6 +9843,17 @@ export default function LaCupula() {
       enviandoSheetsRef.current = false;
     }
   }, [marcarEnSheets]);
+  // Al deshacer una importación: los que ya estaban (o iban) en la hoja quedan en una lista para
+  // borrarlos de la hoja (por teléfono y nombre, tal como se escribieron). Se guarda en la base para
+  // que, si la hoja no contesta, se vuelva a intentar solo.
+  const quitarDeSheets = useCallback(async (lista) => {
+    const filas = filasParaSheetsAuto((lista || []).filter((c) => c.sheetsEnviado || c.sheetsPendiente), (id) => nombreUsuarioPorId(id, usersRef.current || []))
+      .map((f) => ({ id: f.id, nombre: f.nombre, telefono: f.telefono }));
+    if (filas.length === 0) return;
+    const actual = (await fetchData(k("sheets_borrar"))) || [];
+    await saveData(k("sheets_borrar"), [...actual, ...filas]);
+    enviarPendientesASheets();
+  }, [enviarPendientesASheets]);
   const esLiderSesion = !!session && session.rol === "lider";
   useEffect(() => {
     if (!esLiderSesion) return;
@@ -9983,6 +10007,7 @@ export default function LaCupula() {
             estadoSheets={estadoSheets}
             onDeshacerImportacion={() => {
               if (!ultimaImportacion) return;
+              quitarDeSheets(candidatos.filter((c) => ultimaImportacion.ids.includes(c.id)));
               updateCandidatos(candidatos.filter((c) => !ultimaImportacion.ids.includes(c.id)));
               setUltimaImportacion(null);
             }}
