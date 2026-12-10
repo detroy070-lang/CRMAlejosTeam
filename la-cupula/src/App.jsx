@@ -2469,13 +2469,13 @@ function separarRepetidos(filas, candidatos) {
 }
 // ===== Fin importar tabla (lógica) =====
 
-function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpdatePuntero, usuarios, asistenciaHoy, ultimaImportacion, onImportado, onDeshacerImportacion, onMarcarEnSheets }) {
+function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpdatePuntero, usuarios, asistenciaHoy, ultimaImportacion, onImportado, onDeshacerImportacion, onEnviarASheets, estadoSheets }) {
   const [texto, setTexto] = useState("");
   // Envío automático a Google Sheets: enlace del script de la hoja (se guarda para todo el equipo).
   const [sheetsUrl, setSheetsUrl] = useState("");
   const [sheetsUrlEditando, setSheetsUrlEditando] = useState("");
-  const [sheetsEstado, setSheetsEstado] = useState(null); // { ok, texto }
-  const enviandoSheets = useRef(false);
+  const [avisoSheets, setAvisoSheets] = useState(null); // { ok, texto } (solo al guardar el enlace)
+  const sheetsEstado = avisoSheets || estadoSheets;
   const [borradores, setBorradores] = useState(null); // null = aún no analizado
   // "telegram" = mensajes del grupo (como siempre); "tabla" = filas copiadas de la hoja de Tráfico.
   const [modo, setModo] = useState("telegram");
@@ -2495,30 +2495,15 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
   }, []);
   const pendientesSheets = candidatos.filter((c) => c.sheetsPendiente && !c.eliminado);
 
-  // Manda los contactos a la hoja. Si algo falla, quedan marcados como pendientes y se pueden
-  // reenviar con un clic (la hoja nunca repite un teléfono que ya tiene, así que reenviar es seguro).
-  const enviarASheets = async (lista, url = sheetsUrl) => {
-    if (!url || !lista || lista.length === 0 || enviandoSheets.current) return;
-    enviandoSheets.current = true;
-    setSheetsEstado({ ok: true, texto: tr("Enviando {n} a Google Sheets…", { n: lista.length }) });
-    try {
-      const filas = filasParaSheetsAuto(lista, nombreDe);
-      const resp = await fetch(url, { method: "POST", body: JSON.stringify({ filas }) });
-      const datos = await resp.json();
-      if (!datos || !datos.ok) throw new Error((datos && datos.error) || "sin respuesta");
-      onMarcarEnSheets(datos.recibidos || filas.map((f) => f.id));
-      setSheetsEstado({ ok: true, texto: tr("Google Sheets: {n} agregados, {r} ya estaban (último n.º {u}).", { n: datos.agregados || 0, r: (datos.repetidos || []).length, u: datos.ultimoN || "?" }) });
-    } catch (e) {
-      setSheetsEstado({ ok: false, texto: tr("No se pudo enviar a Google Sheets ({error}). Quedan pendientes: usa «Reenviar pendientes».", { error: String(e && e.message || e) }) });
-    } finally {
-      enviandoSheets.current = false;
-    }
-  };
+  // El envío lo hace la app sola (ver enviarPendientesASheets en App): al importar y, si la hoja no
+  // contestó, otra vez cada pocos segundos mientras el líder tenga el CRM abierto. El botón es solo
+  // para no esperar.
+  const enviarASheets = () => { onEnviarASheets(); };
   const guardarSheetsUrl = () => {
     const url = sheetsUrlEditando.trim();
-    if (url && !/^https:\/\/script\.google\.com\//.test(url)) { setSheetsEstado({ ok: false, texto: tr("El enlace debe empezar por https://script.google.com/") }); return; }
-    setSheetsUrl(url); saveData(k("sheets_config"), { url });
-    setSheetsEstado({ ok: true, texto: url ? tr("Enlace guardado. Las próximas importaciones se envían solas a Google Sheets.") : tr("Envío automático apagado.") });
+    if (url && !/^https:\/\/script\.google\.com\//.test(url)) { setAvisoSheets({ ok: false, texto: tr("El enlace debe empezar por https://script.google.com/") }); return; }
+    setSheetsUrl(url); saveData(k("sheets_config"), { url }).then(() => { if (url) onEnviarASheets(); });
+    setAvisoSheets({ ok: true, texto: url ? tr("Enlace guardado. Todo lo que llegue por Telegram se envía solo a Google Sheets.") : tr("Envío automático apagado.") });
   };
   const presentes = ORDEN_ASIGNACION.filter((id) => asistenciaHoy && asistenciaHoy[id]);
 
@@ -2606,8 +2591,9 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
     const loteId = Date.now();
     const loteHora = new Date().toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
     const numeros = numerosParaImportacion(candidatos, borradores, loteId, nombreDe);
-    // Solo lo que llega por Telegram va a la hoja (lo importado desde una hoja ya está en una hoja).
-    const aSheets = !!sheetsUrl && modo === "telegram";
+    // Todo lo que llega por Telegram queda marcado para la hoja y la app lo manda sola (lo importado
+    // desde una hoja ya está en una hoja, por eso no se manda).
+    const aSheets = modo === "telegram";
     const nuevos = borradores.map((b, i) => ({
       id: "c" + Date.now() + "_" + i,
       ...(aSheets ? { sheetsPendiente: true } : {}),
@@ -2649,7 +2635,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
     const { nuevoPuntero } = calcularSiguientesAsignaciones(borradores.length, puntero, asistenciaHoy, ORDEN_ASIGNACION);
     onUpdatePuntero(nuevoPuntero);
     onImportado(nuevos.map((n) => n.id));
-    if (aSheets) enviarASheets(nuevos);
+    if (aSheets) setTimeout(() => { setAvisoSheets(null); onEnviarASheets(); }, 0);
     setBorradores(null);
     setOmitidos([]);
     setTexto("");
@@ -2669,7 +2655,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
             style={{ flex: 1, minWidth: 260, background: COLORS.bgPanelAlt, border: `1px solid ${COLORS.steel}`, color: COLORS.white, padding: "6px 8px", fontFamily: FONT_MONO, fontSize: 11 }} />
           <NeonButton small onClick={guardarSheetsUrl}>{tr("Guardar enlace")}</NeonButton>
           {sheetsUrl && pendientesSheets.length > 0 && (
-            <NeonButton small active onClick={() => enviarASheets(pendientesSheets)}>{tr("Reenviar pendientes ({n})", { n: pendientesSheets.length })}</NeonButton>
+            <NeonButton small active onClick={() => { setAvisoSheets(null); enviarASheets(); }}>{tr("Enviar ya los pendientes ({n})", { n: pendientesSheets.length })}</NeonButton>
           )}
         </div>
         {sheetsEstado && <div style={{ fontFamily: FONT_MONO, fontSize: 11, marginTop: 6, color: sheetsEstado.ok ? COLORS.neonSuccess : COLORS.neonRed }}>{sheetsEstado.texto}</div>}
@@ -9823,6 +9809,49 @@ export default function LaCupula() {
     const next = (candidatosRef.current || []).map((c) => (listos.has(c.id) && c.sheetsPendiente ? { ...c, sheetsPendiente: false, sheetsEnviado: Date.now() } : c));
     updateCandidatos(next);
   }, [updateCandidatos]);
+  // Envío automático a Google Sheets: manda TODO lo marcado como pendiente (en orden de tanda y en
+  // bloques Vini → Emiliana → Dickson → Lucas). Lo llama Importar al confirmar y, además, el CRM del
+  // líder lo intenta solo cada 15 s (y cada minuto si la hoja falló), así nadie tiene que apretar nada.
+  // Nunca hay dos envíos a la vez, y la hoja no repite teléfonos, así que reintentar es seguro.
+  const [estadoSheets, setEstadoSheets] = useState(null);
+  const enviandoSheetsRef = useRef(false);
+  const enviarPendientesASheets = useCallback(async () => {
+    if (enviandoSheetsRef.current) return { ocupado: true };
+    enviandoSheetsRef.current = true;
+    try {
+      const cfg = await fetchData(k("sheets_config"));
+      const url = cfg && cfg.url;
+      if (!url) return { sinEnlace: true };
+      const pendientes = (candidatosRef.current || []).filter((c) => c.sheetsPendiente && !c.eliminado);
+      if (pendientes.length === 0) return { ok: true, nada: true };
+      setEstadoSheets({ ok: true, texto: tr("Enviando {n} a Google Sheets…", { n: pendientes.length }) });
+      const filas = filasParaSheetsAuto(pendientes, (id) => nombreUsuarioPorId(id, usersRef.current || []));
+      const resp = await fetch(url, { method: "POST", body: JSON.stringify({ filas }) });
+      const datos = await resp.json();
+      if (!datos || !datos.ok) throw new Error((datos && datos.error) || "sin respuesta");
+      marcarEnSheets(datos.recibidos || filas.map((f) => f.id));
+      setEstadoSheets({ ok: true, texto: tr("Google Sheets: {n} agregados, {r} ya estaban (último n.º {u}).", { n: datos.agregados || 0, r: (datos.repetidos || []).length, u: datos.ultimoN || "?" }) });
+      return { ok: true };
+    } catch (e) {
+      setEstadoSheets({ ok: false, texto: tr("No se pudo enviar a Google Sheets ({error}). Se vuelve a intentar solo en un minuto.", { error: String((e && e.message) || e) }) });
+      return { ok: false };
+    } finally {
+      enviandoSheetsRef.current = false;
+    }
+  }, [marcarEnSheets]);
+  const esLiderSesion = !!session && session.rol === "lider";
+  useEffect(() => {
+    if (!esLiderSesion) return;
+    let esperarHasta = 0;
+    const intentar = async () => {
+      if (Date.now() < esperarHasta) return;
+      const r = await enviarPendientesASheets();
+      if (r && r.ok === false) esperarHasta = Date.now() + 60000;
+    };
+    intentar();
+    const id = setInterval(intentar, 15000);
+    return () => clearInterval(id);
+  }, [esLiderSesion, enviarPendientesASheets]);
   const updatePuntero = useCallback((next) => { setPuntero(next); saveData(k("puntero"), next); }, []);
   const updateTareas = useCallback((next) => {
     escribirLista("tareas", tareasRef.current, next); tareasRef.current = next; setTareas(next);
@@ -9959,7 +9988,8 @@ export default function LaCupula() {
             usuarios={usuariosActivos} asistenciaHoy={asistencia[todayStr()] || null}
             ultimaImportacion={ultimaImportacion}
             onImportado={(ids) => setUltimaImportacion({ ids, ts: Date.now() })}
-            onMarcarEnSheets={marcarEnSheets}
+            onEnviarASheets={enviarPendientesASheets}
+            estadoSheets={estadoSheets}
             onDeshacerImportacion={() => {
               if (!ultimaImportacion) return;
               updateCandidatos(candidatos.filter((c) => !ultimaImportacion.ids.includes(c.id)));
