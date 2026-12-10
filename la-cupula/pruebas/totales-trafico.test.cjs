@@ -5,7 +5,8 @@ const assert = require('assert')
 const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'App.jsx'), 'utf8')
 const tramo = (a, b) => app.slice(app.indexOf(a), app.indexOf(b))
 const codigo = tramo('// ===== Totales de Tráfico (lógica) =====', '// ===== Fin Totales de Tráfico (lógica) =====')
-const T = new Function(codigo + '\nreturn { totalesTrafico, totalesPorAgente };')()
+const dia = tramo('// ===== Día de un contacto =====', '// ===== Fin día de un contacto =====')
+const T = new Function(dia + codigo + '\nreturn { totalesTrafico, totalesPorAgente, diaDeContacto, fechaLocal };')()
 
 const candidatos = [
   { id: '1', agenteId: 'vini', fecha: '2026-12-08' },
@@ -49,3 +50,13 @@ assert.strictEqual(JSON.stringify(candidatos), copia)
 // 5) Solo el líder ve el bloque de totales.
 assert.ok(/\{esLider && \(\(\) => \{\s*\/\/ Solo el líder ve estos totales/.test(app))
 console.log('TODO OK')
+
+// Día real de la tanda: lo enviado de noche (hora local) cuenta en ese día, no en el siguiente,
+// aunque la fecha guardada (día de Londres) diga otra cosa.
+{
+  const nocheDel9 = new Date(2026, 11, 9, 21, 30).getTime()
+  assert.strictEqual(T.diaDeContacto({ fecha: '2026-12-10', loteId: nocheDel9 }), '2026-12-09')
+  assert.strictEqual(T.diaDeContacto({ fecha: '2026-12-08' }), '2026-12-08')
+  assert.strictEqual(T.fechaLocal(new Date(2026, 0, 5, 23, 59)), '2026-01-05')
+  console.log('OK: día real de la tanda')
+}
