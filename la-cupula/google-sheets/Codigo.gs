@@ -12,7 +12,7 @@ const RECLUTADORES = ["Vinicius", "Emiliana", "Dickson", "Lucas"];
 const COLUMNAS = 8;
 
 function normalizar_(texto) {
-  return String(texto == null ? "" : texto).normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+  return String(texto == null ? "" : texto).normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
 }
 
 function reclutadorExacto_(nombre) {
@@ -46,6 +46,30 @@ function doGet() {
   return respuesta_({ ok: !!hoja, hoja: HOJA, reclutadores: RECLUTADORES, error: hoja ? undefined : "No existe la pestaña " + HOJA });
 }
 
+// "Deshacer última importación" en el CRM: quita de la pestaña las filas de esos contactos.
+// Se borra solo la fila cuyo teléfono Y nombre coinciden (así nunca se borra a otra persona que
+// comparta teléfono) y después se vuelve a numerar la columna n (1, 2, 3...) sin huecos.
+function borrarFilas_(hoja, filas) {
+  const ultimaFila = hoja.getLastRow();
+  if (ultimaFila < 2 || filas.length === 0) return { ok: true, borrados: 0, recibidos: filas.map(function (f) { return f.id; }) };
+  const buscar = {};
+  filas.forEach(function (f) { buscar[soloDigitos_(f.telefono) + "|" + normalizar_(f.nombre)] = true; });
+  const valores = hoja.getRange(2, 1, ultimaFila - 1, COLUMNAS).getValues();
+  const aBorrar = [];
+  valores.forEach(function (fila, i) {
+    const clave = soloDigitos_(fila[6]) + "|" + normalizar_(fila[2]);
+    if (soloDigitos_(fila[6]) && buscar[clave]) aBorrar.push(i + 2);
+  });
+  for (let j = aBorrar.length - 1; j >= 0; j--) hoja.deleteRow(aBorrar[j]); // de abajo hacia arriba
+  const quedan = hoja.getLastRow();
+  if (quedan >= 2) {
+    const numeros = [];
+    for (let k = 1; k <= quedan - 1; k++) numeros.push([k]);
+    hoja.getRange(2, 1, quedan - 1, 1).setValues(numeros);
+  }
+  return { ok: true, borrados: aBorrar.length, recibidos: filas.map(function (f) { return f.id; }), ultimoN: Math.max(quedan - 1, 0) };
+}
+
 function doPost(e) {
   const candado = LockService.getScriptLock();
   candado.waitLock(30000); // si llegan dos envíos a la vez, uno espera al otro (nunca se pisan)
@@ -53,6 +77,7 @@ function doPost(e) {
     const datos = JSON.parse((e && e.postData && e.postData.contents) || "{}");
     const hoja = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOJA);
     if (!hoja) return respuesta_({ ok: false, error: "No existe la pestaña " + HOJA });
+    if (datos.accion === "borrar") return respuesta_(borrarFilas_(hoja, datos.filas || []));
     asegurarDesplegable_(hoja);
 
     // Último "n" y teléfonos que ya están en la pestaña.
