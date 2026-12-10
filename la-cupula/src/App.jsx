@@ -2729,17 +2729,8 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
       </Card>
       <Card style={{ marginBottom: 16 }}>
         <CornerFrame color={COLORS.steel} size={14} thickness={2} />
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
-          <NeonButton small active={modo === "telegram"} disabled={!!(borradores && borradores.length)} onClick={() => { setModo("telegram"); setAvisoTabla(""); }}>{tr("Mensajes de Telegram")}</NeonButton>
-          <NeonButton small active={modo === "tabla"} disabled={!!(borradores && borradores.length)} onClick={() => { setModo("tabla"); setAvisoTabla(""); }}>{tr("Tabla de la hoja de Tráfico")}</NeonButton>
-          {modo === "tabla" && (
-            <select value={fuente} onChange={(e) => setFuente(e.target.value)}
-              style={{ background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "6px 10px", color: COLORS.white, fontSize: 12, fontFamily: FONT_BODY, outline: "none" }}>
-              <option value="Tráfico Empresa">Tráfico Empresa</option>
-              <option value="Tráfico Propio">Tráfico Propio</option>
-            </select>
-          )}
-        </div>
+        {/* Solo se importa desde Telegram (Daniel, 2026-12-10): el modo "tabla" (pegar filas de una hoja)
+            se quitó de la pantalla para no confundir; lo que entra por aquí va solo a Google Sheets. */}
         <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 10, letterSpacing: 1 }}>
           {modo === "tabla"
             ? tr("COPIA LAS FILAS DE LA HOJA (INCLUYE LA FILA DE TÍTULOS) Y PÉGALAS AQUÍ")
