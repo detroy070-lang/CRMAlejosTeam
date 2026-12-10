@@ -319,6 +319,7 @@ const RESULTADOS_FINALES = [
 
 const CUOTA_DIARIA_ENTREVISTA = 3;
 
+// ===== Orden del reparto =====
 // Orden real del reparto que pidió el líder: primero Vini, luego Emiliana, Dickson y Lucas,
 // y vuelve a empezar. Se compara por nombre (sin tildes ni mayúsculas).
 const ORDEN_REPARTO_PREFERIDO = ["vini", "emiliana", "dickson", "lucas"];
@@ -326,6 +327,12 @@ const ORDEN_REPARTO_PREFERIDO = ["vini", "emiliana", "dickson", "lucas"];
 function normalizarNombreReparto(nombre) {
   return String(nombre || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase().split(/\s+/)[0] || "";
 }
+// Posición de un agente en ese orden (por nombre). Los que no están en la lista van al final.
+function posicionReparto(nombre) {
+  const i = ORDEN_REPARTO_PREFERIDO.indexOf(normalizarNombreReparto(nombre));
+  return i >= 0 ? i : ORDEN_REPARTO_PREFERIDO.length;
+}
+// ===== Fin orden del reparto =====
 
 // Orden de asignación: así se reparten los contactos que llegan por Telegram.
 // Sale de los usuarios activos con rol agente (el líder dirige y no recibe contactos):
@@ -2343,7 +2350,7 @@ function ciudadParaSheets(c, d) {
   if (ciudad) return ciudad;
   return pais || detectarPaisPorTelefono(c.telefono);
 }
-function filaParaSheets(c, hoy = new Date()) {
+function celdasParaSheets(c, hoy = new Date()) {
   const d = datosDeImportacion(c);
   const conDetalle = /Experiencia en call center:/.test(d.informacion);
   const informacion = [d.informacion, conDetalle ? "" : c.experiencia, estadoParaExportar(c)].filter((x) => x && String(x).trim()).join(" · ");
@@ -2354,22 +2361,34 @@ function filaParaSheets(c, hoy = new Date()) {
   // Igual con el nombre: "B1" o un número guardado como nombre no se copia como nombre.
   const nombreOk = nombreCreible(c.nombre);
   if (!nombreOk && String(c.nombre || "").trim() && c.nombre !== "Sin nombre") info = [info, `Nombre por revisar: ${c.nombre}`].filter(Boolean).join(" · ");
-  return [nombreOk ? c.nombre : "", edadParaSheets(c, d, hoy), c.idiomas, ciudadParaSheets(c, d), telOk ? c.telefono : "", info].map(celdaSheets).join("\t");
+  return [nombreOk ? c.nombre : "", edadParaSheets(c, d, hoy), c.idiomas, ciudadParaSheets(c, d), telOk ? c.telefono : "", info].map(celdaSheets);
 }
+function filaParaSheets(c, hoy = new Date()) { return celdasParaSheets(c, hoy).join("\t"); }
 // Orden al copiar: primero la tanda más vieja del día y al final la más nueva (así, pegando abajo en
-// la hoja, todo queda en orden de llegada). Dentro de cada tanda, agrupado por agente (A→Z), y dentro
-// de cada agente en el mismo orden en que llegaron. No cambia la lista original.
+// la hoja, todo queda en orden de llegada). Dentro de cada tanda, en bloques por agente en el orden
+// del reparto (Vini, Emiliana, Dickson, Lucas; otros después, A→Z), y dentro de cada agente en el
+// mismo orden en que llegaron. No cambia la lista original.
 function ordenarParaSheets(candidatos, nombreDeAgente = () => "") {
   return (candidatos || []).map((c, i) => ({ c, i })).sort((a, b) => {
     const la = Number(a.c.loteId) || 0, lb = Number(b.c.loteId) || 0;
     if (la !== lb) return la - lb;
     const na = String(nombreDeAgente(a.c.agenteId) || a.c.agenteId || ""), nb = String(nombreDeAgente(b.c.agenteId) || b.c.agenteId || "");
+    const pos = posicionReparto(na) - posicionReparto(nb);
+    if (pos) return pos;
     const comp = na.localeCompare(nb, "es", { sensitivity: "base" });
     if (comp) return comp;
     return a.i - b.i;
   }).map((x) => x.c);
 }
 function textoParaSheets(candidatos, hoy = new Date()) { return (candidatos || []).map((c) => filaParaSheets(c, hoy)).join("\n"); }
+// Para el envío automático a la hoja (google-sheets/Codigo.gs): mismas columnas y mismo orden que
+// al copiar, más el nombre del agente (la hoja lo convierte al nombre exacto de su desplegable).
+function filasParaSheetsAuto(candidatos, nombreDeAgente = () => "", hoy = new Date()) {
+  return ordenarParaSheets(candidatos, nombreDeAgente).map((c) => {
+    const [nombre, edad, idioma, ciudad, telefono, informacion] = celdasParaSheets(c, hoy);
+    return { id: c.id, reclutador: celdaSheets(nombreDeAgente(c.agenteId) || ""), nombre, edad, idioma, ciudad, telefono, informacion };
+  });
+}
 // ===== Fin copiar para Google Sheets =====
 
 // ===== Importar tabla de Tráfico =====
@@ -2450,8 +2469,13 @@ function separarRepetidos(filas, candidatos) {
 }
 // ===== Fin importar tabla (lógica) =====
 
-function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpdatePuntero, usuarios, asistenciaHoy, ultimaImportacion, onImportado, onDeshacerImportacion }) {
+function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpdatePuntero, usuarios, asistenciaHoy, ultimaImportacion, onImportado, onDeshacerImportacion, onMarcarEnSheets }) {
   const [texto, setTexto] = useState("");
+  // Envío automático a Google Sheets: enlace del script de la hoja (se guarda para todo el equipo).
+  const [sheetsUrl, setSheetsUrl] = useState("");
+  const [sheetsUrlEditando, setSheetsUrlEditando] = useState("");
+  const [sheetsEstado, setSheetsEstado] = useState(null); // { ok, texto }
+  const enviandoSheets = useRef(false);
   const [borradores, setBorradores] = useState(null); // null = aún no analizado
   // "telegram" = mensajes del grupo (como siempre); "tabla" = filas copiadas de la hoja de Tráfico.
   const [modo, setModo] = useState("telegram");
@@ -2462,6 +2486,40 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
 
   const nombreDe = (id) => nombreUsuarioPorId(id, usuarios);
   const ORDEN_ASIGNACION = ordenAsignacion(usuarios);
+
+  useEffect(() => {
+    fetchData(k("sheets_config")).then((cfg) => {
+      const url = (cfg && cfg.url) || "";
+      setSheetsUrl(url); setSheetsUrlEditando(url);
+    });
+  }, []);
+  const pendientesSheets = candidatos.filter((c) => c.sheetsPendiente && !c.eliminado);
+
+  // Manda los contactos a la hoja. Si algo falla, quedan marcados como pendientes y se pueden
+  // reenviar con un clic (la hoja nunca repite un teléfono que ya tiene, así que reenviar es seguro).
+  const enviarASheets = async (lista, url = sheetsUrl) => {
+    if (!url || !lista || lista.length === 0 || enviandoSheets.current) return;
+    enviandoSheets.current = true;
+    setSheetsEstado({ ok: true, texto: tr("Enviando {n} a Google Sheets…", { n: lista.length }) });
+    try {
+      const filas = filasParaSheetsAuto(lista, nombreDe);
+      const resp = await fetch(url, { method: "POST", body: JSON.stringify({ filas }) });
+      const datos = await resp.json();
+      if (!datos || !datos.ok) throw new Error((datos && datos.error) || "sin respuesta");
+      onMarcarEnSheets(datos.recibidos || filas.map((f) => f.id));
+      setSheetsEstado({ ok: true, texto: tr("Google Sheets: {n} agregados, {r} ya estaban (último n.º {u}).", { n: datos.agregados || 0, r: (datos.repetidos || []).length, u: datos.ultimoN || "?" }) });
+    } catch (e) {
+      setSheetsEstado({ ok: false, texto: tr("No se pudo enviar a Google Sheets ({error}). Quedan pendientes: usa «Reenviar pendientes».", { error: String(e && e.message || e) }) });
+    } finally {
+      enviandoSheets.current = false;
+    }
+  };
+  const guardarSheetsUrl = () => {
+    const url = sheetsUrlEditando.trim();
+    if (url && !/^https:\/\/script\.google\.com\//.test(url)) { setSheetsEstado({ ok: false, texto: tr("El enlace debe empezar por https://script.google.com/") }); return; }
+    setSheetsUrl(url); saveData(k("sheets_config"), { url });
+    setSheetsEstado({ ok: true, texto: url ? tr("Enlace guardado. Las próximas importaciones se envían solas a Google Sheets.") : tr("Envío automático apagado.") });
+  };
   const presentes = ORDEN_ASIGNACION.filter((id) => asistenciaHoy && asistenciaHoy[id]);
 
   // Último contacto importado (para saber en Telegram desde dónde seguir copiando).
@@ -2548,8 +2606,11 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
     const loteId = Date.now();
     const loteHora = new Date().toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
     const numeros = numerosParaImportacion(candidatos, borradores, loteId, nombreDe);
+    // Solo lo que llega por Telegram va a la hoja (lo importado desde una hoja ya está en una hoja).
+    const aSheets = !!sheetsUrl && modo === "telegram";
     const nuevos = borradores.map((b, i) => ({
       id: "c" + Date.now() + "_" + i,
+      ...(aSheets ? { sheetsPendiente: true } : {}),
       numeroDia: numeros[i].numeroDia,
       tandaDia: numeros[i].tandaDia,
       nombre: b.nombre || "Sin nombre",
@@ -2588,6 +2649,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
     const { nuevoPuntero } = calcularSiguientesAsignaciones(borradores.length, puntero, asistenciaHoy, ORDEN_ASIGNACION);
     onUpdatePuntero(nuevoPuntero);
     onImportado(nuevos.map((n) => n.id));
+    if (aSheets) enviarASheets(nuevos);
     setBorradores(null);
     setOmitidos([]);
     setTexto("");
@@ -2596,6 +2658,22 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
   return (
     <div>
       <SectionTitle>{tr("Importar contactos de Telegram")}</SectionTitle>
+
+      <Card style={{ marginBottom: 16, borderColor: sheetsUrl ? COLORS.neonSuccess : COLORS.steel }}>
+        <CornerFrame color={sheetsUrl ? COLORS.neonSuccess : COLORS.steel} size={12} thickness={2} />
+        <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: sheetsUrl ? COLORS.neonSuccess : COLORS.textMuted, letterSpacing: 1, marginBottom: 6 }}>
+          📗 {sheetsUrl ? tr("GOOGLE SHEETS AUTOMÁTICO: ACTIVO — cada importación se agrega sola a la hoja") : tr("GOOGLE SHEETS AUTOMÁTICO: APAGADO — pega aquí el enlace del script de la hoja")}
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <input value={sheetsUrlEditando} onChange={(e) => setSheetsUrlEditando(e.target.value)} placeholder="https://script.google.com/macros/s/.../exec"
+            style={{ flex: 1, minWidth: 260, background: COLORS.bgPanelAlt, border: `1px solid ${COLORS.steel}`, color: COLORS.white, padding: "6px 8px", fontFamily: FONT_MONO, fontSize: 11 }} />
+          <NeonButton small onClick={guardarSheetsUrl}>{tr("Guardar enlace")}</NeonButton>
+          {sheetsUrl && pendientesSheets.length > 0 && (
+            <NeonButton small active onClick={() => enviarASheets(pendientesSheets)}>{tr("Reenviar pendientes ({n})", { n: pendientesSheets.length })}</NeonButton>
+          )}
+        </div>
+        {sheetsEstado && <div style={{ fontFamily: FONT_MONO, fontSize: 11, marginTop: 6, color: sheetsEstado.ok ? COLORS.neonSuccess : COLORS.neonRed }}>{sheetsEstado.texto}</div>}
+      </Card>
 
       {ultimoContacto && (
         <Card style={{ marginBottom: 16, borderColor: COLORS.neonBlue }}>
@@ -9739,6 +9817,12 @@ export default function LaCupula() {
   const updateCandidatos = useCallback((next) => {
     escribirLista("candidatos", candidatosRef.current, next); candidatosRef.current = next; setCandidatos(next);
   }, []);
+  // Contactos que la hoja de Google Sheets ya recibió: se quita la marca de pendiente.
+  const marcarEnSheets = useCallback((ids) => {
+    const listos = new Set(ids || []);
+    const next = (candidatosRef.current || []).map((c) => (listos.has(c.id) && c.sheetsPendiente ? { ...c, sheetsPendiente: false, sheetsEnviado: Date.now() } : c));
+    updateCandidatos(next);
+  }, [updateCandidatos]);
   const updatePuntero = useCallback((next) => { setPuntero(next); saveData(k("puntero"), next); }, []);
   const updateTareas = useCallback((next) => {
     escribirLista("tareas", tareasRef.current, next); tareasRef.current = next; setTareas(next);
@@ -9875,6 +9959,7 @@ export default function LaCupula() {
             usuarios={usuariosActivos} asistenciaHoy={asistencia[todayStr()] || null}
             ultimaImportacion={ultimaImportacion}
             onImportado={(ids) => setUltimaImportacion({ ids, ts: Date.now() })}
+            onMarcarEnSheets={marcarEnSheets}
             onDeshacerImportacion={() => {
               if (!ultimaImportacion) return;
               updateCandidatos(candidatos.filter((c) => !ultimaImportacion.ids.includes(c.id)));

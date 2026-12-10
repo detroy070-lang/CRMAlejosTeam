@@ -10,7 +10,9 @@ const edadDesde = app.indexOf('// ===== Edad y país (lectura de datos) =====')
 const edadHasta = app.indexOf('// ===== Fin edad y país =====')
 const nomDesde = app.indexOf('// ===== Nombres (lectura de datos) =====')
 const nomHasta = app.indexOf('// ===== Fin nombres =====')
-const S = new Function(app.slice(edadDesde, edadHasta) + app.slice(nomDesde, nomHasta) + app.slice(desde, hasta) + '\nreturn { filaParaSheets, textoParaSheets, ordenarParaSheets };')()
+const ordenDesde = app.indexOf('// ===== Orden del reparto =====')
+const ordenHasta = app.indexOf('// ===== Fin orden del reparto =====')
+const S = new Function(app.slice(ordenDesde, ordenHasta) + app.slice(edadDesde, edadHasta) + app.slice(nomDesde, nomHasta) + app.slice(desde, hasta) + '\nreturn { filaParaSheets, textoParaSheets, ordenarParaSheets, filasParaSheetsAuto };')()
 
 // 1) Importado de la hoja: edad, ciudad e información salen del comentario de importación.
 const importado = {
@@ -90,4 +92,24 @@ console.log('TODO OK')
   assert.deepStrictEqual(orden, ['Viejo Ana 1', 'Viejo Ana 2', 'Viejo Zoe', 'Nuevo Ana', 'Nuevo Zoe'])
   assert.strictEqual(JSON.stringify(lista), copia) // no cambia la lista original
   console.log('OK 6: orden por tanda y agente')
+}
+
+// Bloques por agente en el orden del reparto: Vini, Emiliana, Dickson, Lucas (no A→Z).
+{
+  const nombres = { v: 'Vini', e: 'Emiliana', d: 'Dickson', l: 'Lucas' }
+  const lista = [
+    { id: '1', nombre: 'L1', agenteId: 'l', loteId: 1000, telefono: '+573001112233' },
+    { id: '2', nombre: 'D1', agenteId: 'd', loteId: 1000 },
+    { id: '3', nombre: 'V1', agenteId: 'v', loteId: 1000 },
+    { id: '4', nombre: 'E1', agenteId: 'e', loteId: 1000 },
+    { id: '5', nombre: 'V2', agenteId: 'v', loteId: 1000 },
+    { id: '6', nombre: 'V3', agenteId: 'v', loteId: 2000 },
+  ]
+  const orden = S.ordenarParaSheets(lista, (id) => nombres[id]).map((c) => c.nombre)
+  assert.deepStrictEqual(orden, ['V1', 'V2', 'E1', 'D1', 'L1', 'V3'])
+  const filas = S.filasParaSheetsAuto(lista, (id) => nombres[id], new Date(2026, 11, 10))
+  assert.deepStrictEqual(filas.map((f) => f.reclutador), ['Vini', 'Vini', 'Emiliana', 'Dickson', 'Lucas', 'Vini'])
+  assert.strictEqual(filas[4].telefono, '+573001112233')
+  assert.deepStrictEqual(Object.keys(filas[0]), ['id', 'reclutador', 'nombre', 'edad', 'idioma', 'ciudad', 'telefono', 'informacion'])
+  console.log('OK 8: bloques Vini → Emiliana → Dickson → Lucas y filas para el envío automático')
 }
