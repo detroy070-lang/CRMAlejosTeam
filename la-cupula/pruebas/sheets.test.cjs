@@ -10,7 +10,7 @@ const edadDesde = app.indexOf('// ===== Edad y país (lectura de datos) =====')
 const edadHasta = app.indexOf('// ===== Fin edad y país =====')
 const nomDesde = app.indexOf('// ===== Nombres (lectura de datos) =====')
 const nomHasta = app.indexOf('// ===== Fin nombres =====')
-const S = new Function(app.slice(edadDesde, edadHasta) + app.slice(nomDesde, nomHasta) + app.slice(desde, hasta) + '\nreturn { filaParaSheets, textoParaSheets };')()
+const S = new Function(app.slice(edadDesde, edadHasta) + app.slice(nomDesde, nomHasta) + app.slice(desde, hasta) + '\nreturn { filaParaSheets, textoParaSheets, ordenarParaSheets };')()
 
 // 1) Importado de la hoja: edad, ciudad e información salen del comentario de importación.
 const importado = {
@@ -74,3 +74,20 @@ assert.deepStrictEqual(S.filaParaSheets({ nombre: 'B1', telefono: '+57 300 000 0
 assert.strictEqual(S.filaParaSheets({ nombre: 'Sin nombre', telefono: '+57 300 000 0031' }, HOY).split('\t')[5], '')
 console.log('OK 7: nombres por revisar')
 console.log('TODO OK')
+
+// Orden al copiar: tanda más vieja primero, luego por agente (A→Z), luego en el orden de llegada.
+{
+  const nombres = { a1: 'Zoe', a2: 'Ana' }
+  const lista = [
+    { nombre: 'Nuevo Zoe', agenteId: 'a1', loteId: 2000 },
+    { nombre: 'Viejo Zoe', agenteId: 'a1', loteId: 1000 },
+    { nombre: 'Viejo Ana 1', agenteId: 'a2', loteId: 1000 },
+    { nombre: 'Nuevo Ana', agenteId: 'a2', loteId: 2000 },
+    { nombre: 'Viejo Ana 2', agenteId: 'a2', loteId: 1000 },
+  ]
+  const copia = JSON.stringify(lista)
+  const orden = S.ordenarParaSheets(lista, (id) => nombres[id]).map((c) => c.nombre)
+  assert.deepStrictEqual(orden, ['Viejo Ana 1', 'Viejo Ana 2', 'Viejo Zoe', 'Nuevo Ana', 'Nuevo Zoe'])
+  assert.strictEqual(JSON.stringify(lista), copia) // no cambia la lista original
+  console.log('OK 6: orden por tanda y agente')
+}

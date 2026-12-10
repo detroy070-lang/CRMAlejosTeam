@@ -808,7 +808,9 @@ function analizarMensajesTelegram(textoCompleto) {
 function parseMensajesTelegram(textoCompleto) { return analizarMensajesTelegram(textoCompleto).contactos; }
 
 function todayStr() {
-  return new Date().toISOString().slice(0, 10);
+  // Día LOCAL (Colombia, Brasil…), no el de Londres: con toISOString todo lo que se hacía después
+  // de las 7 p. m. quedaba guardado con la fecha del día siguiente.
+  return fechaLocal(Date.now());
 }
 
 function seedUsers() { return USUARIOS_REALES; }
@@ -1504,7 +1506,7 @@ function progresoDiario(candidatos, agenteId) {
   // cupo ya ganado al agente, y el target dejaría de reflejar cuántos se enviaron de verdad.
   return candidatos.filter((c) => {
     if (c.agenteId !== agenteId || !c.fechaEnvioEntrevista) return false;
-    return new Date(c.fechaEnvioEntrevista).toISOString().slice(0, 10) === hoy;
+    return fechaLocal(c.fechaEnvioEntrevista) === hoy;
   }).length;
 }
 
@@ -1713,6 +1715,23 @@ function DashboardAgente({ user, tareas, candidatos }) {
   );
 }
 
+// ===== Día de un contacto =====
+// "AAAA-MM-DD" en la hora local del equipo.
+function fechaLocal(t) {
+  const d = new Date(t);
+  if (isNaN(d.getTime())) return "";
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+// Día en que el contacto llegó a Tráfico. Se usa la hora real de la tanda (loteId es la hora exacta
+// del envío) porque antes la fecha se guardaba con el día de Londres y lo enviado de noche quedaba
+// en el día siguiente (por eso al copiar "hoy" salían contactos de ayer).
+function diaDeContacto(c) {
+  const t = Number(c && c.loteId);
+  if (t > 1e12) return fechaLocal(t);
+  return (c && c.fecha) || "";
+}
+// ===== Fin día de un contacto =====
+
 // ===== Totales de Tráfico (lógica) =====
 // Solo LEE la lista: cuántas personas hay en Tráfico (sin contar las de la papelera) y, por agente,
 // cuántas tiene cada día. El día es la fecha con la que el contacto entró a Tráfico (c.fecha =
@@ -1722,7 +1741,7 @@ function totalesTrafico(candidatos, agenteId) {
   const cuenta = {};
   let desechados = 0;
   lista.forEach((c) => {
-    const dia = c.fecha || "sin fecha";
+    const dia = diaDeContacto(c) || "sin fecha";
     cuenta[dia] = (cuenta[dia] || 0) + 1;
     if (c.desechado) desechados++;
   });
@@ -1749,7 +1768,7 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
   const cambiarDia = (delta) => {
     const d = new Date(fechaSeleccionada + "T12:00:00");
     d.setDate(d.getDate() + delta);
-    setFechaSeleccionada(d.toISOString().slice(0, 10));
+    setFechaSeleccionada(fechaLocal(d));
     setMostrarAnteriores(false);
   };
 
@@ -1849,7 +1868,7 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
   const agentesDisponibles = usuarios ? usuarios.filter((u) => u.rol === "agente") : [];
 
   const filtrados = asignadosOTodos.filter((c) => {
-    if (c.fecha !== fechaSeleccionada) return false; // páginas por día
+    if (diaDeContacto(c) !== fechaSeleccionada) return false; // páginas por día (hora real de la tanda)
     if (filtro !== "desechados" && c.desechado) return false; // ocultos por defecto, no borrados
     if (esLider) {
       if (filtroAgenteTrafico === "mios" && c.agenteId !== user.id) return false;
@@ -1889,10 +1908,11 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
 
   // Copia todo de un solo clic. Esto NUNCA modifica ni borra nada de Tráfico —
   // solo LEE los datos para armar el texto, la lista de candidatos se queda exactamente igual.
-  const exportarAGoogleSheets = () => {
-    const texto = textoParaSheets(filtrados);
+  const nombreDeAgente = (id) => ((usuarios || []).find((u) => u.id === id) || {}).nombre || "";
+  const exportarAGoogleSheets = (lista, clave) => {
+    const texto = textoParaSheets(ordenarParaSheets(lista, nombreDeAgente));
 
-    const marcarCopiado = () => { setCopiado(true); setTimeout(() => setCopiado(false), 2500); };
+    const marcarCopiado = () => { setCopiado(clave); setTimeout(() => setCopiado(false), 2500); };
 
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(texto).then(marcarCopiado).catch(() => copiarConRespaldo(texto, marcarCopiado));
@@ -2059,12 +2079,21 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
       <Card style={{ marginBottom: 14 }}>
         <CornerFrame color={COLORS.neonSuccess} size={12} thickness={2} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-          <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted }}>
-            {tr(filtrados.length === 1 ? "Copia lo del día seleccionado (1 contacto) — Tráfico no cambia, solo se copia." : "Copia lo del día seleccionado ({n} contactos) — Tráfico no cambia, solo se copia.", { n: filtrados.length })}
+          <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, maxWidth: 520, lineHeight: 1.5 }}>
+            <div style={{ color: COLORS.white, fontWeight: 700, marginBottom: 2 }}>📋 {tr("Copiar para Google Sheets")} — {new Date(fechaSeleccionada + "T12:00:00").toLocaleDateString(localeFechas(), { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" })}</div>
+            <div>{tr("Solo copia lo que llegó ESTE día (nada de días anteriores). Orden: de la tanda más vieja a la más nueva y, dentro de cada tanda, por agente.")}</div>
+            <div>{tr("Columnas: Nombre · Edad · Idioma · Ciudad · Número de teléfono · Información. Tráfico no cambia, solo se copia.")}</div>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             {copiado && <Badge color={COLORS.neonSuccess}>{tr("Copiado ✓ — pégalo en Sheets")}</Badge>}
-            <NeonButton small active onClick={exportarAGoogleSheets}>📋 {tr("Copiar para Google Sheets")}</NeonButton>
+            {loteMasReciente && lotesAnteriores.length > 0 && (
+              <NeonButton small onClick={() => exportarAGoogleSheets(gruposPorLote[loteMasReciente], "ultima")}>
+                {tr("Copiar solo la última tanda ({hora} · {n})", { hora: gruposPorLote[loteMasReciente][0]?.loteHora || "?", n: gruposPorLote[loteMasReciente].length })}
+              </NeonButton>
+            )}
+            <NeonButton small active onClick={() => exportarAGoogleSheets(filtrados, "dia")}>
+              {tr("Copiar todo el día ({n})", { n: filtrados.length })}
+            </NeonButton>
           </div>
         </div>
       </Card>
@@ -2159,7 +2188,8 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
       {loteMasReciente && (
         <div style={{ marginBottom: 20 }}>
           <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonAmber, marginBottom: 10, letterSpacing: 1 }}>
-            🆕 {tr("RECIÉN ENVIADOS")}{gruposPorLote[loteMasReciente][0]?.loteHora ? ` — ${tr("Actualización")} ${gruposPorLote[loteMasReciente][0].loteHora}` : ""} ({gruposPorLote[loteMasReciente].length})
+            🆕 {tr("ÚLTIMA TANDA")}{gruposPorLote[loteMasReciente][0]?.loteHora ? ` — ${tr("llegó a las {hora}", { hora: gruposPorLote[loteMasReciente][0].loteHora })}` : ""} · {tr(gruposPorLote[loteMasReciente].length === 1 ? "1 contacto" : "{n} contactos", { n: gruposPorLote[loteMasReciente].length })}
+            <span style={{ marginLeft: 10 }}><NeonButton small onClick={() => exportarAGoogleSheets(gruposPorLote[loteMasReciente], "lote-" + loteMasReciente)}>📋 {tr("Copiar esta tanda")}</NeonButton></span>
           </div>
           {gruposPorLote[loteMasReciente].map(renderTarjetaCandidato)}
         </div>
@@ -2173,7 +2203,8 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
           {mostrarAnteriores && lotesAnteriores.map((loteKey) => (
             <div key={loteKey} style={{ marginTop: 16 }}>
               <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, marginBottom: 10, letterSpacing: 1 }}>
-                {tr("Actualización")} {gruposPorLote[loteKey][0]?.loteHora || ""} ({gruposPorLote[loteKey].length})
+                {tr("Tanda que llegó a las {hora}", { hora: gruposPorLote[loteKey][0]?.loteHora || "?" })} · {tr(gruposPorLote[loteKey].length === 1 ? "1 contacto" : "{n} contactos", { n: gruposPorLote[loteKey].length })}
+                <span style={{ marginLeft: 10 }}><NeonButton small onClick={() => exportarAGoogleSheets(gruposPorLote[loteKey], "lote-" + loteKey)}>📋 {tr("Copiar esta tanda")}</NeonButton></span>
               </div>
               {gruposPorLote[loteKey].map(renderTarjetaCandidato)}
             </div>
@@ -2246,6 +2277,19 @@ function filaParaSheets(c, hoy = new Date()) {
   const nombreOk = nombreCreible(c.nombre);
   if (!nombreOk && String(c.nombre || "").trim() && c.nombre !== "Sin nombre") info = [info, `Nombre por revisar: ${c.nombre}`].filter(Boolean).join(" · ");
   return [nombreOk ? c.nombre : "", edadParaSheets(c, d, hoy), c.idiomas, ciudadParaSheets(c, d), telOk ? c.telefono : "", info].map(celdaSheets).join("\t");
+}
+// Orden al copiar: primero la tanda más vieja del día y al final la más nueva (así, pegando abajo en
+// la hoja, todo queda en orden de llegada). Dentro de cada tanda, agrupado por agente (A→Z), y dentro
+// de cada agente en el mismo orden en que llegaron. No cambia la lista original.
+function ordenarParaSheets(candidatos, nombreDeAgente = () => "") {
+  return (candidatos || []).map((c, i) => ({ c, i })).sort((a, b) => {
+    const la = Number(a.c.loteId) || 0, lb = Number(b.c.loteId) || 0;
+    if (la !== lb) return la - lb;
+    const na = String(nombreDeAgente(a.c.agenteId) || a.c.agenteId || ""), nb = String(nombreDeAgente(b.c.agenteId) || b.c.agenteId || "");
+    const comp = na.localeCompare(nb, "es", { sensitivity: "base" });
+    if (comp) return comp;
+    return a.i - b.i;
+  }).map((x) => x.c);
 }
 function textoParaSheets(candidatos, hoy = new Date()) { return (candidatos || []).map((c) => filaParaSheets(c, hoy)).join("\n"); }
 // ===== Fin copiar para Google Sheets =====

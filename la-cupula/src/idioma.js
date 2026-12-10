@@ -203,6 +203,16 @@ export const TEXTOS_PT = {
   "Actualización": "Atualização",
   "Ocultar enviados anteriormente": "Ocultar enviados anteriormente",
   "Ver enviados anteriormente ({n} más, este día)": "Ver enviados anteriormente (mais {n}, neste dia)",
+  "ÚLTIMA TANDA": "ÚLTIMO LOTE",
+  "llegó a las {hora}": "chegou às {hora}",
+  "Tanda que llegó a las {hora}": "Lote que chegou às {hora}",
+  "1 contacto": "1 contato",
+  "{n} contactos": "{n} contatos",
+  "Copiar esta tanda": "Copiar este lote",
+  "Copiar todo el día ({n})": "Copiar o dia todo ({n})",
+  "Copiar solo la última tanda ({hora} · {n})": "Copiar só o último lote ({hora} · {n})",
+  "Solo copia lo que llegó ESTE día (nada de días anteriores). Orden: de la tanda más vieja a la más nueva y, dentro de cada tanda, por agente.": "Só copia o que chegou NESTE dia (nada de dias anteriores). Ordem: do lote mais antigo ao mais novo e, dentro de cada lote, por agente.",
+  "Columnas: Nombre · Edad · Idioma · Ciudad · Número de teléfono · Información. Tráfico no cambia, solo se copia.": "Colunas: Nome · Idade · Idioma · Cidade · Número de telefone · Informação. O Tráfego não muda, só é copiado.",
 
   // Importar
   "Importar contactos de Telegram": "Importar contatos do Telegram",
