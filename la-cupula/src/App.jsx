@@ -361,7 +361,23 @@ function ordenAsignacion(usuarios) {
 // siempre continúa igual sin importar qué combinación de gente falte un día u otro —
 // el número "puntero" siempre significa lo mismo (una posición en el orden de asignación),
 // nunca una posición dentro de una lista de "presentes" que cambia de tamaño.
-function calcularSiguientesAsignaciones(cantidad, punteroInicial, asistenciaHoy, ORDEN_ASIGNACION) {
+// Fecha desde la que un agente empieza a recibir contactos (día local, AAAA-MM-DD).
+// Antes de esa fecha puede entrar al CRM y marcar asistencia, pero el reparto lo salta
+// sin perder su lugar en la fila. Se busca por id y por nombre (sin tildes ni mayúsculas).
+// Alta 2026-12-11: Gregorio y Manuela conocen el CRM hoy y reciben tráfico desde el lunes 14.
+const INICIO_REPARTO = { gregorio: "2026-12-14", manuela: "2026-12-14" };
+
+function diaLocalHoy() {
+  const d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function puedeRecibirReparto(agenteId, hoy) {
+  const inicio = INICIO_REPARTO[normalizarNombreReparto(agenteId)];
+  return !inicio || (hoy || diaLocalHoy()) >= inicio;
+}
+
+function calcularSiguientesAsignaciones(cantidad, punteroInicial, asistenciaHoy, ORDEN_ASIGNACION, hoy) {
+  const dia = hoy || diaLocalHoy();
   const asignaciones = [];
   if (!ORDEN_ASIGNACION || ORDEN_ASIGNACION.length === 0) return { asignaciones, nuevoPuntero: 0 };
   let p = Number(punteroInicial) || 0;
@@ -370,7 +386,7 @@ function calcularSiguientesAsignaciones(cantidad, punteroInicial, asistenciaHoy,
   while (asignaciones.length < cantidad && vueltas < maxVueltas) {
     const idx = p % ORDEN_ASIGNACION.length;
     const candidatoId = ORDEN_ASIGNACION[idx];
-    if (asistenciaHoy && asistenciaHoy[candidatoId]) {
+    if (asistenciaHoy && asistenciaHoy[candidatoId] && puedeRecibirReparto(candidatoId, dia)) {
       asignaciones.push(candidatoId);
     }
     p += 1;
