@@ -5,7 +5,7 @@ const assert = require('assert')
 const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'App.jsx'), 'utf8')
 const desde = app.indexOf('const ORDEN_REPARTO_PREFERIDO')
 const hasta = app.indexOf('const IDIOMAS_CONOCIDOS')
-const { ordenAsignacion, calcularSiguientesAsignaciones, punteroParaEmpezarCon } = new Function(app.slice(desde, hasta) + '\nreturn { ordenAsignacion, calcularSiguientesAsignaciones, punteroParaEmpezarCon };')()
+const { ordenAsignacion, calcularSiguientesAsignaciones, punteroParaEmpezarCon, asistenciaParaReparto } = new Function(app.slice(desde, hasta) + '\nreturn { ordenAsignacion, calcularSiguientesAsignaciones, punteroParaEmpezarCon, asistenciaParaReparto };')()
 
 const usuarios = [
   { id: 'alejo', nombre: 'Alejo', rol: 'lider' },
@@ -87,5 +87,21 @@ console.log('OK 7: el líder no se puede elegir')
   const sinManuela = calcularSiguientesAsignaciones(6, 4, { ...todos, gregorio: true, manuela: false }, o.slice(0, 6))
   assert.ok(!sinManuela.asignaciones.includes('manuela'))
   console.log('OK 9: Manuela entra al reparto después de Gregorio →', m.asignaciones.join(', '))
+}
+// 10) Reparto pausado (sinReparto): Gregorio y Manuela ven el CRM pero no reciben contactos,
+//     aunque marquen asistencia, hasta que el líder lo active en Usuarios. Los demás no pierden su turno.
+{
+  const o = ['vini', 'emiliana', 'dickson', 'lucas', 'gregorio', 'manuela']
+  const users = [...usuarios, { id: 'gregorio', nombre: 'Gregorio', rol: 'agente', sinReparto: true }, { id: 'manuela', nombre: 'Manuela', rol: 'agente', sinReparto: true }]
+  const marcada = { ...todos, gregorio: true, manuela: true }
+  const pausado = calcularSiguientesAsignaciones(6, 3, asistenciaParaReparto(marcada, users), o)
+  assert.deepStrictEqual(pausado.asignaciones, ['lucas', 'vini', 'emiliana', 'dickson', 'lucas', 'vini'])
+  assert.strictEqual(calcularSiguientesAsignaciones(1, 4, asistenciaParaReparto(marcada, users), o).asignaciones[0], 'vini')
+  assert.strictEqual(marcada.gregorio, true, 'no toca la asistencia guardada')
+  const activados = users.map((u) => ({ ...u, sinReparto: false }))
+  const activo = calcularSiguientesAsignaciones(3, 3, asistenciaParaReparto(marcada, activados), o)
+  assert.deepStrictEqual(activo.asignaciones, ['lucas', 'gregorio', 'manuela'])
+  assert.strictEqual(asistenciaParaReparto(null, users), null)
+  console.log('OK 10: con reparto pausado se salta a Gregorio y Manuela →', pausado.asignaciones.join(', '), '| activados →', activo.asignaciones.join(', '))
 }
 console.log('TODO OK')
