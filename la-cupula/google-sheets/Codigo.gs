@@ -1,13 +1,13 @@
 // ===== CRM Alejo → Google Sheets (pegar en Extensiones → Apps Script de la hoja) =====
 // Cada vez que el líder importa contactos en el CRM, el CRM manda las filas aquí y este script
 // las agrega al final de la pestaña HOJA, en el orden que llegan (bloques Vinicius → Emiliana →
-// Dickson → Lucas), con el número "n" que sigue contando y el Reclutador escrito EXACTO como en
+// Dickson → Lucas → Gregorio), con el número "n" que sigue contando y el Reclutador escrito EXACTO como en
 // el desplegable. Nunca repite un teléfono que ya está en la pestaña, así que reenviar es seguro.
 
 const HOJA = "Alejandro";
 // Nombres del desplegable "Reclutador", en el orden del reparto. El CRM manda el nombre del agente
 // ("Vini", "Emiliana"...) y aquí se convierte al nombre exacto de esta lista.
-const RECLUTADORES = ["Vinicius", "Emiliana", "Dickson", "Lucas"];
+const RECLUTADORES = ["Vinicius", "Emiliana", "Dickson", "Lucas", "Gregorio"];
 // Columnas de la pestaña: A n · B Reclutador · C Nombre · D Edad · E Idioma · F Cuidad · G Numero telefono · H Informacion
 const COLUMNAS = 8;
 
@@ -33,7 +33,7 @@ function respuesta_(datos) {
   return ContentService.createTextOutput(JSON.stringify(datos)).setMimeType(ContentService.MimeType.JSON);
 }
 
-// Deja el desplegable de "Reclutador" (columna B, desde la fila 2) solo con los 4 nombres.
+// Deja el desplegable de "Reclutador" (columna B, desde la fila 2) solo con los nombres de RECLUTADORES.
 function asegurarDesplegable_(hoja) {
   const filas = Math.max(hoja.getMaxRows() - 1, 1);
   const regla = SpreadsheetApp.newDataValidation().requireValueInList(RECLUTADORES, true).setAllowInvalid(false).build();

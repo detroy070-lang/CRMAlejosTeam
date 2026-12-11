@@ -41,7 +41,7 @@ let r = post([
 assert.strictEqual(r.ok, true)
 assert.strictEqual(r.agregados, 4)
 assert.deepStrictEqual(hoja.celdas.slice(1).map((f) => [f[0], f[1], f[2]]), [[1, 'Vinicius', 'Ana'], [2, 'Emiliana', 'Beto'], [3, 'Dickson', 'Caro'], [4, 'Lucas', 'Dani']])
-assert.deepStrictEqual(hoja.validacion.regla.lista, ['Vinicius', 'Emiliana', 'Dickson', 'Lucas'])
+assert.deepStrictEqual(hoja.validacion.regla.lista, ['Vinicius', 'Emiliana', 'Dickson', 'Lucas', 'Gregorio'])
 assert.strictEqual(hoja.validacion.regla.permitir, false)
 assert.strictEqual(hoja.validacion.col, 2)
 assert.strictEqual(bloqueado, 0)
@@ -61,6 +61,12 @@ assert.strictEqual(eva[1], '')
 assert.ok(/Reclutador por revisar: Alejo/.test(eva[7]))
 assert.ok(hoja.filasMax >= hoja.celdas.length)
 console.log('OK 2: sigue contando, no repite teléfonos y marca lo dudoso')
+
+// 3) Gregorio (nuevo, 2026-12-11) entra con su nombre exacto y sigue la numeración.
+r = post([{ id: 'g', reclutador: 'gregorio', nombre: 'Gabo', telefono: '+573006667788' }])
+assert.strictEqual(r.agregados, 1)
+assert.deepStrictEqual([hoja.celdas[6][0], hoja.celdas[6][1], hoja.celdas[6][2]], [6, 'Gregorio', 'Gabo'])
+console.log('OK 3: Gregorio queda en el desplegable y con su nombre exacto')
 
 assert.strictEqual(G.doGet().ok, true)
 console.log('TODO OK')
