@@ -73,4 +73,19 @@ console.log('OK 7: el líder no se puede elegir')
   assert.deepStrictEqual(g.asignaciones, ['lucas', 'gregorio', 'vini', 'emiliana', 'dickson', 'lucas', 'gregorio'])
   console.log('OK 8: Gregorio entra al reparto después de Lucas →', g.asignaciones.join(', '))
 }
+
+// 9) Manuela (nueva, 2026-12-11) va después de Gregorio, aunque se haya creado antes que otros.
+{
+  const conManuela = [{ id: 'manuela', nombre: 'Manuela', rol: 'agente' }, { id: 'gregorio', nombre: 'Gregorio', rol: 'agente' }, ...usuarios, { id: 'pedro', nombre: 'Pedro', rol: 'agente' }]
+  const o = ordenAsignacion(conManuela)
+  assert.deepStrictEqual(o, ['vini', 'emiliana', 'dickson', 'lucas', 'gregorio', 'manuela', 'pedro'])
+  const presentes = { ...todos, gregorio: true, manuela: true }
+  // Un puntero guardado con 5 agentes (p. ej. 4 = Gregorio) sigue apuntando a la misma persona.
+  const m = calcularSiguientesAsignaciones(8, 4, presentes, o.slice(0, 6))
+  assert.deepStrictEqual(m.asignaciones, ['gregorio', 'manuela', 'vini', 'emiliana', 'dickson', 'lucas', 'gregorio', 'manuela'])
+  // Si Manuela no vino hoy (asistencia), se la salta y no recibe contactos.
+  const sinManuela = calcularSiguientesAsignaciones(6, 4, { ...todos, gregorio: true, manuela: false }, o.slice(0, 6))
+  assert.ok(!sinManuela.asignaciones.includes('manuela'))
+  console.log('OK 9: Manuela entra al reparto después de Gregorio →', m.asignaciones.join(', '))
+}
 console.log('TODO OK')

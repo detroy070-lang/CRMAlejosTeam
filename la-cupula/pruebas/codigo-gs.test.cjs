@@ -41,7 +41,7 @@ let r = post([
 assert.strictEqual(r.ok, true)
 assert.strictEqual(r.agregados, 4)
 assert.deepStrictEqual(hoja.celdas.slice(1).map((f) => [f[0], f[1], f[2]]), [[1, 'Vinicius', 'Ana'], [2, 'Emiliana', 'Beto'], [3, 'Dickson', 'Caro'], [4, 'Lucas', 'Dani']])
-assert.deepStrictEqual(hoja.validacion.regla.lista, ['Vinicius', 'Emiliana', 'Dickson', 'Lucas', 'Gregorio'])
+assert.deepStrictEqual(hoja.validacion.regla.lista, ['Vinicius', 'Emiliana', 'Dickson', 'Lucas', 'Gregorio', 'Manuela'])
 assert.strictEqual(hoja.validacion.regla.permitir, false)
 assert.strictEqual(hoja.validacion.col, 2)
 assert.strictEqual(bloqueado, 0)
@@ -67,6 +67,12 @@ r = post([{ id: 'g', reclutador: 'gregorio', nombre: 'Gabo', telefono: '+5730066
 assert.strictEqual(r.agregados, 1)
 assert.deepStrictEqual([hoja.celdas[6][0], hoja.celdas[6][1], hoja.celdas[6][2]], [6, 'Gregorio', 'Gabo'])
 console.log('OK 3: Gregorio queda en el desplegable y con su nombre exacto')
+
+// 4) Manuela (nueva, 2026-12-11) entra con su nombre exacto, después de Gregorio.
+r = post([{ id: 'm', reclutador: 'manuela', nombre: 'Mari', telefono: '+573007778899' }])
+assert.strictEqual(r.agregados, 1)
+assert.deepStrictEqual([hoja.celdas[7][0], hoja.celdas[7][1], hoja.celdas[7][2]], [7, 'Manuela', 'Mari'])
+console.log('OK 4: Manuela queda en el desplegable y con su nombre exacto')
 
 assert.strictEqual(G.doGet().ok, true)
 console.log('TODO OK')

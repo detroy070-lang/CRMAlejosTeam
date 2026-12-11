@@ -271,6 +271,9 @@ const USUARIOS_REALES = [
   // Alta 2026-12-11: Gregorio entra al equipo como agente (último en el reparto, después de Lucas).
   // Sin contraseña: el líder se la asigna en Usuarios → "Cambiar contraseña".
   { id: "gregorio", usuario: "Gregorio", password: null, nombre: "Gregorio", rol: "agente", puntos: 0, nivel: 1 },
+  // Alta 2026-12-11: Manuela entra al equipo como agente (última en el reparto, después de Gregorio).
+  // Sin contraseña: el líder se la asigna en Usuarios → "Cambiar contraseña".
+  { id: "manuela", usuario: "Manuela", password: null, nombre: "Manuela", rol: "agente", puntos: 0, nivel: 1 },
 ];
 
 // Nombres históricos de personas que ya no están en el equipo, para que registros
@@ -323,9 +326,9 @@ const RESULTADOS_FINALES = [
 const CUOTA_DIARIA_ENTREVISTA = 3;
 
 // ===== Orden del reparto =====
-// Orden real del reparto que pidió el líder: primero Vini, luego Emiliana, Dickson, Lucas y
-// Gregorio, y vuelve a empezar. Se compara por nombre (sin tildes ni mayúsculas).
-const ORDEN_REPARTO_PREFERIDO = ["vini", "emiliana", "dickson", "lucas", "gregorio"];
+// Orden real del reparto que pidió el líder: primero Vini, luego Emiliana, Dickson, Lucas,
+// Gregorio y Manuela, y vuelve a empezar. Se compara por nombre (sin tildes ni mayúsculas).
+const ORDEN_REPARTO_PREFERIDO = ["vini", "emiliana", "dickson", "lucas", "gregorio", "manuela"];
 
 function normalizarNombreReparto(nombre) {
   return String(nombre || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase().split(/\s+/)[0] || "";
@@ -2369,7 +2372,7 @@ function celdasParaSheets(c, hoy = new Date()) {
 function filaParaSheets(c, hoy = new Date()) { return celdasParaSheets(c, hoy).join("\t"); }
 // Orden al copiar: primero la tanda más vieja del día y al final la más nueva (así, pegando abajo en
 // la hoja, todo queda en orden de llegada). Dentro de cada tanda, en bloques por agente en el orden
-// del reparto (Vini, Emiliana, Dickson, Lucas, Gregorio; otros después, A→Z), y dentro de cada agente en el
+// del reparto (Vini, Emiliana, Dickson, Lucas, Gregorio, Manuela; otros después, A→Z), y dentro de cada agente en el
 // mismo orden en que llegaron. No cambia la lista original.
 function ordenarParaSheets(candidatos, nombreDeAgente = () => "") {
   return (candidatos || []).map((c, i) => ({ c, i })).sort((a, b) => {
@@ -9712,6 +9715,17 @@ export default function LaCupula() {
         await saveData(k("migracion_alta_gregorio"), true);
       }
 
+      // Migración de una sola vez (2026-12-11): alta de Manuela como agente, igual que Gregorio.
+      // Si el líder ya creó a alguien llamado "Manuela" a mano, no se duplica.
+      const migracionAltaManuela = await fetchData(k("migracion_alta_manuela"));
+      if (!migracionAltaManuela) {
+        if (!u.find((usr) => normalizarNombreReparto(usr.nombre) === "manuela")) {
+          const manuela = USUARIOS_REALES.find((usr) => usr.id === "manuela");
+          if (manuela) { const u2 = [...u, manuela]; await escribirLista("users", u, u2); u = u2; }
+        }
+        await saveData(k("migracion_alta_manuela"), true);
+      }
+
       let m = await cargarLista("chat_mensajes", seedChatMensajes);
       // Poda automática: los mensajes normales se borran cada 24 horas.
       const mPodado = m.filter((msg) => Date.now() - msg.ts < VEINTICUATRO_HORAS_MS);
@@ -9816,7 +9830,7 @@ export default function LaCupula() {
     updateCandidatos(next);
   }, [updateCandidatos]);
   // Envío automático a Google Sheets: manda TODO lo marcado como pendiente (en orden de tanda y en
-  // bloques Vini → Emiliana → Dickson → Lucas → Gregorio). Lo llama Importar al confirmar y, además, el CRM del
+  // bloques Vini → Emiliana → Dickson → Lucas → Gregorio → Manuela). Lo llama Importar al confirmar y, además, el CRM del
   // líder lo intenta solo cada 15 s (y cada minuto si la hoja falló), así nadie tiene que apretar nada.
   // Nunca hay dos envíos a la vez, y la hoja no repite teléfonos, así que reintentar es seguro.
   const [estadoSheets, setEstadoSheets] = useState(null);
