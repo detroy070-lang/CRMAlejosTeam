@@ -61,4 +61,16 @@ console.log('OK 6: empezar con Lucas sin Emiliana →', r.asignaciones.join(', '
 // 7) Un id que no está en el orden (p. ej. el líder) no cambia nada.
 assert.strictEqual(punteroParaEmpezarCon('alejo', orden), null)
 console.log('OK 7: el líder no se puede elegir')
+
+// 8) Gregorio (nuevo, 2026-12-11) va después de Lucas, aunque se haya creado antes que otros.
+{
+  const conGregorio = [{ id: 'gregorio', nombre: 'Gregorio', rol: 'agente' }, ...usuarios, { id: 'pedro', nombre: 'Pedro', rol: 'agente' }]
+  const o = ordenAsignacion(conGregorio)
+  assert.deepStrictEqual(o, ['vini', 'emiliana', 'dickson', 'lucas', 'gregorio', 'pedro'])
+  const presentes = { ...todos, gregorio: true }
+  // Un puntero guardado con 4 agentes (p. ej. 3 = Lucas) sigue apuntando a la misma persona.
+  const g = calcularSiguientesAsignaciones(7, 3, presentes, o.slice(0, 5))
+  assert.deepStrictEqual(g.asignaciones, ['lucas', 'gregorio', 'vini', 'emiliana', 'dickson', 'lucas', 'gregorio'])
+  console.log('OK 8: Gregorio entra al reparto después de Lucas →', g.asignaciones.join(', '))
+}
 console.log('TODO OK')
