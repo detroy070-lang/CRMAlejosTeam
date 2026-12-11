@@ -94,10 +94,11 @@ console.log('TODO OK')
   console.log('OK 6: orden por tanda y agente')
 }
 
-// Bloques por agente en el orden del reparto: Vini, Emiliana, Dickson, Lucas, Gregorio (no A→Z).
+// Bloques por agente en el orden del reparto: Vini, Emiliana, Dickson, Lucas, Gregorio, Manuela (no A→Z).
 {
-  const nombres = { v: 'Vini', e: 'Emiliana', d: 'Dickson', l: 'Lucas', g: 'Gregorio' }
+  const nombres = { v: 'Vini', e: 'Emiliana', d: 'Dickson', l: 'Lucas', g: 'Gregorio', m: 'Manuela' }
   const lista = [
+    { id: '8', nombre: 'M1', agenteId: 'm', loteId: 1000 },
     { id: '7', nombre: 'G1', agenteId: 'g', loteId: 1000 },
     { id: '1', nombre: 'L1', agenteId: 'l', loteId: 1000, telefono: '+573001112233' },
     { id: '2', nombre: 'D1', agenteId: 'd', loteId: 1000 },
@@ -107,10 +108,10 @@ console.log('TODO OK')
     { id: '6', nombre: 'V3', agenteId: 'v', loteId: 2000 },
   ]
   const orden = S.ordenarParaSheets(lista, (id) => nombres[id]).map((c) => c.nombre)
-  assert.deepStrictEqual(orden, ['V1', 'V2', 'E1', 'D1', 'L1', 'G1', 'V3'])
+  assert.deepStrictEqual(orden, ['V1', 'V2', 'E1', 'D1', 'L1', 'G1', 'M1', 'V3'])
   const filas = S.filasParaSheetsAuto(lista, (id) => nombres[id], new Date(2026, 11, 10))
-  assert.deepStrictEqual(filas.map((f) => f.reclutador), ['Vini', 'Vini', 'Emiliana', 'Dickson', 'Lucas', 'Gregorio', 'Vini'])
+  assert.deepStrictEqual(filas.map((f) => f.reclutador), ['Vini', 'Vini', 'Emiliana', 'Dickson', 'Lucas', 'Gregorio', 'Manuela', 'Vini'])
   assert.strictEqual(filas[4].telefono, '+573001112233')
   assert.deepStrictEqual(Object.keys(filas[0]), ['id', 'reclutador', 'nombre', 'edad', 'idioma', 'ciudad', 'telefono', 'informacion'])
-  console.log('OK 8: bloques Vini → Emiliana → Dickson → Lucas → Gregorio y filas para el envío automático')
+  console.log('OK 8: bloques Vini → Emiliana → Dickson → Lucas → Gregorio → Manuela y filas para el envío automático')
 }
