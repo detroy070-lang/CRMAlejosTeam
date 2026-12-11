@@ -47,6 +47,7 @@ function asegurarDesplegable_(hoja, inicio) {
   const filas = Math.max(hoja.getMaxRows() - 1, 1);
   const regla = SpreadsheetApp.newDataValidation().requireValueInList(RECLUTADORES, true).setAllowInvalid(false).build();
   hoja.getRange(2, inicio + 1, filas, 1).setDataValidation(regla);
+  hoja.getRange(2, inicio, filas, 1).clearDataValidations(); // la columna "n" no lleva desplegable
 }
 
 // Número de la columna "Fecha de envío" (la crea con su título si todavía no está).
