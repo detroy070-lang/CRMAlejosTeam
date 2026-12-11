@@ -2,7 +2,8 @@
 // Cada vez que el líder importa contactos en el CRM, el CRM manda las filas aquí y este script
 // las agrega al final de la pestaña HOJA, en el orden que llegan (bloques Vinicius → Emiliana →
 // Dickson → Lucas → Gregorio → Manuela), con el número "n" que sigue contando y el Reclutador escrito EXACTO como en
-// el desplegable. Nunca repite un teléfono que ya está en la pestaña, así que reenviar es seguro.
+// el desplegable. Nunca repite un teléfono con el mismo agente, así que reenviar es seguro; si el
+// mismo teléfono llega para otro agente, sí se agrega (cada agente ve los suyos).
 // Cada fila nueva lleva también la "Fecha de leads" (día en Colombia en que llegó a la hoja, ej. 12/11/2026).
 
 const HOJA = "Alejandro";
@@ -114,7 +115,7 @@ function doPost(e) {
         const numero = numeroN_(fila[0]);
         if (numero > n) n = numero;
         const tel = soloDigitos_(fila[6]);
-        if (tel) telefonos[tel] = true;
+        if (tel) telefonos[tel + "|" + normalizar_(fila[1])] = true;
       });
     }
 
@@ -123,10 +124,13 @@ function doPost(e) {
     const repetidos = [];
     (datos.filas || []).forEach(function (f) {
       recibidos.push(f.id);
-      const tel = soloDigitos_(f.telefono);
-      if (tel && telefonos[tel]) { repetidos.push(f.id); return; }
-      if (tel) telefonos[tel] = true;
+      // Solo se salta si ese mismo teléfono ya está con ESE MISMO agente (reenvío). Si el CRM se lo
+      // asignó a otro agente, se agrega igual en el bloque del agente que le toca (regla de Daniel).
       const reclutador = reclutadorExacto_(f.reclutador);
+      const tel = soloDigitos_(f.telefono);
+      const clave = tel + "|" + normalizar_(reclutador);
+      if (tel && telefonos[clave]) { repetidos.push(f.id); return; }
+      if (tel) telefonos[clave] = true;
       let info = f.informacion || "";
       if (!reclutador) info = [info, "Reclutador por revisar: " + (f.reclutador || "sin agente")].filter(Boolean).join(" · ");
       n += 1;
