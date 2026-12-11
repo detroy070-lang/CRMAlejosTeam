@@ -2,18 +2,22 @@
 // Cada vez que el líder importa contactos en el CRM, el CRM manda las filas aquí y este script
 // las agrega al final de la pestaña HOJA, en el orden que llegan (bloques Vinicius → Emiliana →
 // Dickson → Lucas → Gregorio → Manuela), con el número "n" que sigue contando y el Reclutador escrito EXACTO como en
-// el desplegable. Nunca repite un teléfono que ya está en la pestaña, así que reenviar es seguro.
-// Cada fila nueva lleva también la "Fecha de envío" (día en Colombia en que llegó a la hoja, ej. 12/11/2026).
+// el desplegable. Nunca repite un teléfono con el mismo agente, así que reenviar es seguro; si el
+// mismo teléfono llega para otro agente, sí se agrega (cada agente ve los suyos).
+// Cada fila nueva lleva también la "Fecha de leads" (día en Colombia en que llegó a la hoja, ej. 12/11/2026).
 
 const HOJA = "Alejandro";
 // Nombres del desplegable "Reclutador", en el orden del reparto. El CRM manda el nombre del agente
 // ("Vini", "Emiliana"...) y aquí se convierte al nombre exacto de esta lista.
 const RECLUTADORES = ["Vinicius", "Emiliana", "Dickson", "Lucas", "Gregorio", "Manuela"];
-// Columnas de la pestaña: A n · B Reclutador · C Nombre · D Edad · E Idioma · F Cuidad · G Numero telefono · H Informacion
+// Columnas de la pestaña (en este orden, desde la columna de "n"): n · Reclutador · Nombre · Edad · Idioma ·
+// Cuidad · Numero telefono · Informacion. Hoy la hoja tiene "Fecha de leads" en A, así que "n" está en B.
+// El script ubica el bloque buscando el título "Nombre" en la fila 1 (n y Reclutador son las 2 columnas antes).
 const COLUMNAS = 8;
-// Columna de la fecha de envío: se busca por su título en la fila 1. Si no existe, se crea en la
-// primera columna libre a la derecha (no toca las columnas que ya se usan, como Seguimiento).
-const TITULO_FECHA = "Fecha de envío";
+// Columna de la fecha: se busca por su título en la fila 1 (también vale "Fecha de envío"). Si no
+// existe, se crea en la primera columna libre a la derecha (no toca Seguimiento, Próximo paso...).
+const TITULO_FECHA = "Fecha de leads";
+const OTROS_TITULOS_FECHA = ["Fecha de envío"];
 const ZONA_HORARIA = "America/Bogota";
 const FORMATO_FECHA = "MM/dd/yyyy";
 
@@ -40,21 +44,37 @@ function respuesta_(datos) {
 }
 
 // Deja el desplegable de "Reclutador" (columna B, desde la fila 2) solo con los nombres de RECLUTADORES.
-function asegurarDesplegable_(hoja) {
+function asegurarDesplegable_(hoja, inicio) {
   const filas = Math.max(hoja.getMaxRows() - 1, 1);
   const regla = SpreadsheetApp.newDataValidation().requireValueInList(RECLUTADORES, true).setAllowInvalid(false).build();
-  hoja.getRange(2, 2, filas, 1).setDataValidation(regla);
+  hoja.getRange(2, inicio + 1, filas, 1).setDataValidation(regla);
+  hoja.getRange(2, inicio, filas, 1).clearDataValidations(); // la columna "n" no lleva desplegable
 }
 
 // Número de la columna "Fecha de envío" (la crea con su título si todavía no está).
-function columnaFecha_(hoja) {
-  const ultimaCol = Math.max(hoja.getLastColumn(), COLUMNAS);
-  const titulos = hoja.getRange(1, 1, 1, ultimaCol).getValues()[0];
-  for (let i = 0; i < titulos.length; i++) {
-    if (normalizar_(titulos[i]) === normalizar_(TITULO_FECHA)) return i + 1;
+function titulos_(hoja, desdeCol) {
+  const ultimaCol = Math.max(hoja.getLastColumn(), desdeCol + COLUMNAS - 1);
+  return hoja.getRange(1, 1, 1, ultimaCol).getValues()[0];
+}
+
+// Columna donde está "n" (1 = A). Se busca el título "Nombre"; si no está, se usa A como antes.
+function columnaInicio_(hoja) {
+  const titulos = titulos_(hoja, 1);
+  for (let i = 2; i < titulos.length; i++) {
+    if (normalizar_(titulos[i]) === "nombre") return i - 1;
   }
-  let col = COLUMNAS + 1;
-  for (let i = titulos.length - 1; i >= COLUMNAS; i--) {
+  return 1;
+}
+
+function columnaFecha_(hoja, inicio) {
+  const titulos = titulos_(hoja, inicio);
+  const buscados = [TITULO_FECHA].concat(OTROS_TITULOS_FECHA).map(normalizar_);
+  for (let i = 0; i < titulos.length; i++) {
+    if (buscados.indexOf(normalizar_(titulos[i])) >= 0) return i + 1;
+  }
+  const finBloque = inicio + COLUMNAS - 1;
+  let col = finBloque + 1;
+  for (let i = titulos.length - 1; i >= finBloque; i--) {
     if (String(titulos[i]).trim()) { col = i + 2; break; }
   }
   if (col > hoja.getMaxColumns()) hoja.insertColumnsAfter(hoja.getMaxColumns(), col - hoja.getMaxColumns());
@@ -82,19 +102,20 @@ function doPost(e) {
     const datos = JSON.parse((e && e.postData && e.postData.contents) || "{}");
     const hoja = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOJA);
     if (!hoja) return respuesta_({ ok: false, error: "No existe la pestaña " + HOJA });
-    asegurarDesplegable_(hoja);
-    const colFecha = columnaFecha_(hoja);
+    const inicio = columnaInicio_(hoja);
+    asegurarDesplegable_(hoja, inicio);
+    const colFecha = columnaFecha_(hoja, inicio);
 
     // Último "n" y teléfonos que ya están en la pestaña.
     const ultimaFila = hoja.getLastRow();
     let n = 0;
     const telefonos = {};
     if (ultimaFila >= 2) {
-      hoja.getRange(2, 1, ultimaFila - 1, COLUMNAS).getValues().forEach(function (fila) {
+      hoja.getRange(2, inicio, ultimaFila - 1, COLUMNAS).getValues().forEach(function (fila) {
         const numero = numeroN_(fila[0]);
         if (numero > n) n = numero;
         const tel = soloDigitos_(fila[6]);
-        if (tel) telefonos[tel] = true;
+        if (tel) telefonos[tel + "|" + normalizar_(fila[1])] = true;
       });
     }
 
@@ -103,10 +124,13 @@ function doPost(e) {
     const repetidos = [];
     (datos.filas || []).forEach(function (f) {
       recibidos.push(f.id);
-      const tel = soloDigitos_(f.telefono);
-      if (tel && telefonos[tel]) { repetidos.push(f.id); return; }
-      if (tel) telefonos[tel] = true;
+      // Solo se salta si ese mismo teléfono ya está con ESE MISMO agente (reenvío). Si el CRM se lo
+      // asignó a otro agente, se agrega igual en el bloque del agente que le toca (regla de Daniel).
       const reclutador = reclutadorExacto_(f.reclutador);
+      const tel = soloDigitos_(f.telefono);
+      const clave = tel + "|" + normalizar_(reclutador);
+      if (tel && telefonos[clave]) { repetidos.push(f.id); return; }
+      if (tel) telefonos[clave] = true;
       let info = f.informacion || "";
       if (!reclutador) info = [info, "Reclutador por revisar: " + (f.reclutador || "sin agente")].filter(Boolean).join(" · ");
       n += 1;
@@ -117,8 +141,8 @@ function doPost(e) {
     const faltan = desde + nuevas.length - 1 - hoja.getMaxRows();
     if (faltan > 0) hoja.insertRowsAfter(hoja.getMaxRows(), faltan); // la pestaña crece sola
     if (nuevas.length) {
-      hoja.getRange(desde, 1, nuevas.length, COLUMNAS).setValues(nuevas);
-      hoja.getRange(desde, 1, nuevas.length, 1).setNumberFormat("0"); // el "n" siempre como número
+      hoja.getRange(desde, inicio, nuevas.length, COLUMNAS).setValues(nuevas);
+      hoja.getRange(desde, inicio, nuevas.length, 1).setNumberFormat("0"); // el "n" siempre como número
       // Día de hoy en Colombia, escrito como fecha real (aaaa-mm-dd se lee igual en cualquier idioma
       // de la hoja) y mostrado como mes/día/año: 12/11/2026.
       const hoy = Utilities.formatDate(new Date(), ZONA_HORARIA, "yyyy-MM-dd");
