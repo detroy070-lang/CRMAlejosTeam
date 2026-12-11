@@ -308,7 +308,7 @@ export default async function handler(req, res) {
   if (!encontrada) {
     res.status(500).json({
       error:
-        "No hay ninguna llave de Gemini configurada en Vercel. Ve a Vercel → tu proyecto → Settings → Environment Variables y agrega una variable llamada GEMINI_API_KEY con tu llave de Google AI Studio (aistudio.google.com/apikey), luego vuelve a desplegar.",
+        "No hay ninguna llave de Gemini configurada en el servidor. En Render → crm-alejos-ai → Environment agrega una variable llamada GEMINI_API_KEY con tu llave de Google AI Studio (aistudio.google.com/apikey), luego vuelve a desplegar.",
     });
     return;
   }
@@ -370,7 +370,10 @@ export default async function handler(req, res) {
       return;
     }
 
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "(sin respuesta)";
+    // Gemini a veces divide la respuesta en varias partes: se juntan todas (sin las de "pensamiento"),
+    // para que no llegue cortada (por ejemplo, solo "Soy C").
+    const partes = data.candidates?.[0]?.content?.parts || [];
+    const text = partes.filter((p) => p && typeof p.text === "string" && !p.thought).map((p) => p.text).join("") || "(sin respuesta)";
     res.status(200).json({ text });
   } catch (err) {
     res.status(500).json({ error: `Error interno del servidor: ${String(err && err.message ? err.message : err)}` });
