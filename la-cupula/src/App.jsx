@@ -270,10 +270,10 @@ const USUARIOS_REALES = [
   { id: "valentina6", usuario: "Valentina6", password: null, nombre: "Valentina", rol: "agente", puntos: 0, nivel: 1 },
   // Alta 2026-12-11: Gregorio entra al equipo como agente (último en el reparto, después de Lucas).
   // Sin contraseña: el líder se la asigna en Usuarios → "Cambiar contraseña".
-  { id: "gregorio", usuario: "Gregorio", password: null, nombre: "Gregorio", rol: "agente", puntos: 0, nivel: 1 },
+  { id: "gregorio", usuario: "Gregorio", password: null, nombre: "Gregorio", rol: "agente", puntos: 0, nivel: 1, sinReparto: true },
   // Alta 2026-12-11: Manuela entra al equipo como agente (última en el reparto, después de Gregorio).
   // Sin contraseña: el líder se la asigna en Usuarios → "Cambiar contraseña".
-  { id: "manuela", usuario: "Manuela", password: null, nombre: "Manuela", rol: "agente", puntos: 0, nivel: 1 },
+  { id: "manuela", usuario: "Manuela", password: null, nombre: "Manuela", rol: "agente", puntos: 0, nivel: 1, sinReparto: true },
 ];
 
 // Nombres históricos de personas que ya no están en el equipo, para que registros
@@ -361,23 +361,20 @@ function ordenAsignacion(usuarios) {
 // siempre continúa igual sin importar qué combinación de gente falte un día u otro —
 // el número "puntero" siempre significa lo mismo (una posición en el orden de asignación),
 // nunca una posición dentro de una lista de "presentes" que cambia de tamaño.
-// Fecha desde la que un agente empieza a recibir contactos (día local, AAAA-MM-DD).
-// Antes de esa fecha puede entrar al CRM y marcar asistencia, pero el reparto lo salta
-// sin perder su lugar en la fila. Se busca por id y por nombre (sin tildes ni mayúsculas).
-// Alta 2026-12-11: Gregorio y Manuela conocen el CRM hoy y reciben tráfico desde el lunes 14.
-const INICIO_REPARTO = { gregorio: "2026-12-14", manuela: "2026-12-14" };
-
-function diaLocalHoy() {
-  const d = new Date();
-  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-}
-function puedeRecibirReparto(agenteId, hoy) {
-  const inicio = INICIO_REPARTO[normalizarNombreReparto(agenteId)];
-  return !inicio || (hoy || diaLocalHoy()) >= inicio;
+// Reparto pausado por persona: el líder lo prende o apaga en Usuarios ("Pausar reparto" /
+// "Activar reparto"). Quien tiene sinReparto: true puede entrar al CRM y ver todo, pero el
+// reparto lo salta (aunque marque asistencia) sin perder su lugar en la fila.
+// Alta 2026-12-11: Gregorio y Manuela entran con el reparto pausado hasta que el líder lo active.
+function asistenciaParaReparto(asistenciaHoy, usuarios) {
+  if (!asistenciaHoy) return asistenciaHoy;
+  const pausados = (usuarios || []).filter((u) => u && u.sinReparto).map((u) => u.id);
+  if (pausados.length === 0) return asistenciaHoy;
+  const r = { ...asistenciaHoy };
+  pausados.forEach((id) => { r[id] = false; });
+  return r;
 }
 
-function calcularSiguientesAsignaciones(cantidad, punteroInicial, asistenciaHoy, ORDEN_ASIGNACION, hoy) {
-  const dia = hoy || diaLocalHoy();
+function calcularSiguientesAsignaciones(cantidad, punteroInicial, asistenciaHoy, ORDEN_ASIGNACION) {
   const asignaciones = [];
   if (!ORDEN_ASIGNACION || ORDEN_ASIGNACION.length === 0) return { asignaciones, nuevoPuntero: 0 };
   let p = Number(punteroInicial) || 0;
@@ -386,7 +383,7 @@ function calcularSiguientesAsignaciones(cantidad, punteroInicial, asistenciaHoy,
   while (asignaciones.length < cantidad && vueltas < maxVueltas) {
     const idx = p % ORDEN_ASIGNACION.length;
     const candidatoId = ORDEN_ASIGNACION[idx];
-    if (asistenciaHoy && asistenciaHoy[candidatoId] && puedeRecibirReparto(candidatoId, dia)) {
+    if (asistenciaHoy && asistenciaHoy[candidatoId]) {
       asignaciones.push(candidatoId);
     }
     p += 1;
@@ -2491,7 +2488,9 @@ function separarRepetidos(filas, candidatos) {
 }
 // ===== Fin importar tabla (lógica) =====
 
-function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpdatePuntero, usuarios, asistenciaHoy, ultimaImportacion, onImportado, onDeshacerImportacion, onEnviarASheets, estadoSheets }) {
+function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpdatePuntero, usuarios, asistenciaHoy: asistenciaHoyMarcada, ultimaImportacion, onImportado, onDeshacerImportacion, onEnviarASheets, estadoSheets }) {
+  // Quien tiene el reparto pausado (Usuarios) cuenta como ausente para el reparto.
+  const asistenciaHoy = asistenciaParaReparto(asistenciaHoyMarcada, usuarios);
   const [texto, setTexto] = useState("");
   // Envío automático a Google Sheets: enlace del script de la hoja (se guarda para todo el equipo).
   const [sheetsUrl, setSheetsUrl] = useState("");
@@ -3035,7 +3034,7 @@ function metricasAgenteMes(candidatos, agenteId, mes, diasFn, ahora) {
 function resumenHoy({ user, candidatos, usuarios, puntero, asistenciaHoy, hoy, ahora }) {
   const esLider = user && user.rol === "lider";
   const orden = ordenAsignacion(usuarios);
-  const proximo = asistenciaHoy ? (calcularSiguientesAsignaciones(1, puntero, asistenciaHoy, orden).asignaciones[0] || null) : null;
+  const proximo = asistenciaHoy ? (calcularSiguientesAsignaciones(1, puntero, asistenciaParaReparto(asistenciaHoy, usuarios), orden).asignaciones[0] || null) : null;
   const visibles = (candidatos || []).filter((c) => c && !c.eliminado && (esLider || c.agenteId === user.id));
   const porLlamar = visibles.filter((c) => c.fecha === hoy && !c.llamado && !c.desechado && !c.enviadoEntrevista);
   const alertas = visibles
@@ -9625,7 +9624,7 @@ function UsuariosView({ usuarios, yo, onUpdateUsuarios }) {
               <div style={{ minWidth: 160, flex: "1 1 160px" }}>
                 <div style={{ color: u.desactivado ? COLORS.textMuted : COLORS.white, fontWeight: 700 }}>{u.nombre}</div>
                 <div style={{ color: COLORS.textMuted, fontFamily: FONT_MONO, fontSize: 12 }}>
-                  {u.usuario} · {u.rol === "lider" ? "Líder" : "Agente"}{u.desactivado ? " · desactivado" : ""}{!u.password ? " · sin contraseña" : ""}
+                  {u.usuario} · {u.rol === "lider" ? "Líder" : "Agente"}{u.desactivado ? " · desactivado" : ""}{u.sinReparto && u.rol === "agente" ? " · sin reparto" : ""}{!u.password ? " · sin contraseña" : ""}
                 </div>
               </div>
               <select style={campo} title="Idioma de la app para esta persona" value={idiomaDeUsuario(u)} onChange={(e) => cambiar(u.id, { idioma: e.target.value })}>
@@ -9638,6 +9637,11 @@ function UsuariosView({ usuarios, yo, onUpdateUsuarios }) {
                   <NeonButton small onClick={() => cambiar(u.id, { rol: u.rol === "lider" ? "agente" : "lider" })}>
                     {u.rol === "lider" ? "Hacer agente" : "Hacer líder"}
                   </NeonButton>
+                  {u.rol === "agente" && (
+                    <NeonButton small onClick={() => cambiar(u.id, { sinReparto: !u.sinReparto })}>
+                      {u.sinReparto ? "Activar reparto" : "Pausar reparto"}
+                    </NeonButton>
+                  )}
                   <NeonButton small onClick={() => cambiar(u.id, { desactivado: !u.desactivado })}>
                     {u.desactivado ? "Activar" : "Desactivar"}
                   </NeonButton>
