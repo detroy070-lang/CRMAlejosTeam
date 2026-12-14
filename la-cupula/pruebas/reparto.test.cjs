@@ -5,7 +5,7 @@ const assert = require('assert')
 const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'App.jsx'), 'utf8')
 const desde = app.indexOf('const ORDEN_REPARTO_PREFERIDO')
 const hasta = app.indexOf('const IDIOMAS_CONOCIDOS')
-const { ordenAsignacion, calcularSiguientesAsignaciones, punteroParaEmpezarCon, asistenciaParaReparto } = new Function(app.slice(desde, hasta) + '\nreturn { ordenAsignacion, calcularSiguientesAsignaciones, punteroParaEmpezarCon, asistenciaParaReparto };')()
+const { ordenAsignacion, calcularSiguientesAsignaciones, punteroParaEmpezarCon, asistenciaParaReparto, activarRepartoNuevos } = new Function(app.slice(desde, hasta) + '\nreturn { ordenAsignacion, calcularSiguientesAsignaciones, punteroParaEmpezarCon, asistenciaParaReparto, activarRepartoNuevos };')()
 
 const usuarios = [
   { id: 'alejo', nombre: 'Alejo', rol: 'lider' },
@@ -103,5 +103,21 @@ console.log('OK 7: el líder no se puede elegir')
   assert.deepStrictEqual(activo.asignaciones, ['lucas', 'gregorio', 'manuela'])
   assert.strictEqual(asistenciaParaReparto(null, users), null)
   console.log('OK 10: con reparto pausado se salta a Gregorio y Manuela →', pausado.asignaciones.join(', '), '| activados →', activo.asignaciones.join(', '))
+}
+// 11) 2026-12-14: activación de Gregorio y Manuela. Se les quita la pausa y entran al reparto
+//     completo después de Lucas; a nadie más se le toca la pausa, y los objetos sin cambio son los mismos.
+{
+  const o = ['vini', 'emiliana', 'dickson', 'lucas', 'gregorio', 'manuela']
+  const users = [...usuarios, { id: 'gregorio', nombre: 'Gregorio', rol: 'agente', sinReparto: true }, { id: 'manuela', nombre: 'Manuela', rol: 'agente', sinReparto: true }, { id: 'pedro', nombre: 'Pedro', rol: 'agente', sinReparto: true }]
+  const act = activarRepartoNuevos(users)
+  assert.strictEqual(act.find((u) => u.id === 'gregorio').sinReparto, false)
+  assert.strictEqual(act.find((u) => u.id === 'manuela').sinReparto, false)
+  assert.strictEqual(act.find((u) => u.id === 'pedro').sinReparto, true, 'a otros pausados no se les toca')
+  assert.strictEqual(act[0], users[0], 'sin cambios = mismo objeto (no se reescribe)')
+  const marcada = { ...todos, gregorio: true, manuela: true }
+  const r6 = calcularSiguientesAsignaciones(6, 0, asistenciaParaReparto(marcada, act), o)
+  assert.deepStrictEqual(r6.asignaciones, ['vini', 'emiliana', 'dickson', 'lucas', 'gregorio', 'manuela'])
+  assert.deepStrictEqual(activarRepartoNuevos(act).map((u) => u.sinReparto), act.map((u) => u.sinReparto))
+  console.log('OK 11: Gregorio y Manuela activados →', r6.asignaciones.join(', '))
 }
 console.log('TODO OK')
