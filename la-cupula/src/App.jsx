@@ -270,10 +270,10 @@ const USUARIOS_REALES = [
   { id: "valentina6", usuario: "Valentina6", password: null, nombre: "Valentina", rol: "agente", puntos: 0, nivel: 1 },
   // Alta 2026-12-11: Gregorio entra al equipo como agente (último en el reparto, después de Lucas).
   // Sin contraseña: el líder se la asigna en Usuarios → "Cambiar contraseña".
-  { id: "gregorio", usuario: "Gregorio", password: null, nombre: "Gregorio", rol: "agente", puntos: 0, nivel: 1, sinReparto: true },
+  { id: "gregorio", usuario: "Gregorio", password: null, nombre: "Gregorio", rol: "agente", puntos: 0, nivel: 1 },
   // Alta 2026-12-11: Manuela entra al equipo como agente (última en el reparto, después de Gregorio).
   // Sin contraseña: el líder se la asigna en Usuarios → "Cambiar contraseña".
-  { id: "manuela", usuario: "Manuela", password: null, nombre: "Manuela", rol: "agente", puntos: 0, nivel: 1, sinReparto: true },
+  { id: "manuela", usuario: "Manuela", password: null, nombre: "Manuela", rol: "agente", puntos: 0, nivel: 1 },
 ];
 
 // Nombres históricos de personas que ya no están en el equipo, para que registros
@@ -364,7 +364,8 @@ function ordenAsignacion(usuarios) {
 // Reparto pausado por persona: el líder lo prende o apaga en Usuarios ("Pausar reparto" /
 // "Activar reparto"). Quien tiene sinReparto: true puede entrar al CRM y ver todo, pero el
 // reparto lo salta (aunque marque asistencia) sin perder su lugar en la fila.
-// Alta 2026-12-11: Gregorio y Manuela entran con el reparto pausado hasta que el líder lo active.
+// Alta 2026-12-11: Gregorio y Manuela entraron con el reparto pausado; desde 2026-12-14 están
+// activos (ver activarRepartoNuevos). El botón sigue sirviendo para pausar a cualquiera.
 function asistenciaParaReparto(asistenciaHoy, usuarios) {
   if (!asistenciaHoy) return asistenciaHoy;
   const pausados = (usuarios || []).filter((u) => u && u.sinReparto).map((u) => u.id);
@@ -372,6 +373,14 @@ function asistenciaParaReparto(asistenciaHoy, usuarios) {
   const r = { ...asistenciaHoy };
   pausados.forEach((id) => { r[id] = false; });
   return r;
+}
+
+// 2026-12-14: el líder pidió que Gregorio y Manuela entren ya al reparto completo. Les quita
+// la pausa (sinReparto) una única vez; si después el líder los pausa a mano, se respeta.
+const NOMBRES_ACTIVAR_REPARTO = ["gregorio", "manuela"];
+function activarRepartoNuevos(usuarios) {
+  return (usuarios || []).map((u) =>
+    u && u.sinReparto && NOMBRES_ACTIVAR_REPARTO.includes(normalizarNombreReparto(u.nombre)) ? { ...u, sinReparto: false } : u);
 }
 
 function calcularSiguientesAsignaciones(cantidad, punteroInicial, asistenciaHoy, ORDEN_ASIGNACION) {
@@ -9744,6 +9753,15 @@ export default function LaCupula() {
           if (manuela) { const u2 = [...u, manuela]; await escribirLista("users", u, u2); u = u2; }
         }
         await saveData(k("migracion_alta_manuela"), true);
+      }
+
+      // Migración de una sola vez (2026-12-14): Gregorio y Manuela entran al reparto completo
+      // (se les quita "sin reparto"). Si el líder los vuelve a pausar después, no se toca.
+      const migracionActivarReparto = await fetchData(k("migracion_activar_reparto_gregorio_manuela"));
+      if (!migracionActivarReparto) {
+        const u2 = activarRepartoNuevos(u);
+        if (u2.some((usr, i) => usr !== u[i])) { await escribirLista("users", u, u2); u = u2; }
+        await saveData(k("migracion_activar_reparto_gregorio_manuela"), true);
       }
 
       let m = await cargarLista("chat_mensajes", seedChatMensajes);
