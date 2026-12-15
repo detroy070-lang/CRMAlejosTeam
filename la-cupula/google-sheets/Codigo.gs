@@ -2,7 +2,9 @@
 // Cada vez que el líder importa contactos en el CRM, el CRM manda las filas aquí y este script
 // las agrega al final de la pestaña HOJA, en el orden que llegan (bloques Vinicius → Emiliana →
 // Dickson → Lucas → Gregorio → Manuela), con el número "n" que sigue contando y el Reclutador escrito EXACTO como en
-// el desplegable. Nunca repite un teléfono que ya está en la pestaña, así que reenviar es seguro.
+// el desplegable. Cada llegada al CRM es una fila nueva, aunque el teléfono ya esté en la pestaña (si el
+// mismo contacto llega 2 o 3 veces, sale 2 o 3 veces). Lo único que no se repite es el MISMO envío: si el
+// CRM reintenta un contacto que ya recibió (mismo id), no se vuelve a escribir, así que reenviar es seguro.
 // Cada fila nueva lleva también la "Fecha de envío" (día en Colombia en que llegó a la hoja, ej. 12/11/2026).
 
 const HOJA = "Alejandro";
@@ -15,6 +17,10 @@ const COLUMNAS = 8;
 // primera columna libre a la derecha (no toca las columnas que ya se usan, como Seguimiento).
 const TITULO_FECHA = "Fecha de envío";
 const ZONA_HORARIA = "America/Bogota";
+// Ids de contactos del CRM ya escritos: se recuerdan 6 horas (lo máximo de CacheService), de sobra para
+// los reintentos del CRM, que son cada minuto.
+const SEGUNDOS_RECUERDA_ID = 21600;
+const PREFIJO_ID = "crm_id_";
 const FORMATO_FECHA = "MM/dd/yyyy";
 
 function normalizar_(texto) {
@@ -29,10 +35,6 @@ function reclutadorExacto_(nombre) {
     if (rn === n || rn.indexOf(n) === 0 || n.indexOf(rn) === 0) return r;
   }
   return "";
-}
-
-function soloDigitos_(texto) {
-  return String(texto == null ? "" : texto).replace(/\D/g, "");
 }
 
 function respuesta_(datos) {
@@ -85,27 +87,33 @@ function doPost(e) {
     asegurarDesplegable_(hoja);
     const colFecha = columnaFecha_(hoja);
 
-    // Último "n" y teléfonos que ya están en la pestaña.
+    // Último "n" de la pestaña.
     const ultimaFila = hoja.getLastRow();
     let n = 0;
-    const telefonos = {};
     if (ultimaFila >= 2) {
       hoja.getRange(2, 1, ultimaFila - 1, COLUMNAS).getValues().forEach(function (fila) {
         const numero = numeroN_(fila[0]);
         if (numero > n) n = numero;
-        const tel = soloDigitos_(fila[6]);
-        if (tel) telefonos[tel] = true;
       });
     }
+
+    // Envíos que ya se escribieron antes (mismo id del CRM): un reintento no duplica filas.
+    // OJO: aquí NO se compara el teléfono. Un contacto que llega otra vez al CRM trae un id nuevo y
+    // se agrega como fila nueva.
+    const memoria = CacheService.getScriptCache();
+    const filasLlegadas = datos.filas || [];
+    const claves = filasLlegadas.map(function (f) { return PREFIJO_ID + String(f.id || ""); }).filter(function (c) { return c !== PREFIJO_ID; });
+    const yaEscritos = claves.length ? (memoria.getAll(claves) || {}) : {};
+    const escritosAhora = {};
 
     const nuevas = [];
     const recibidos = [];
     const repetidos = [];
-    (datos.filas || []).forEach(function (f) {
+    filasLlegadas.forEach(function (f) {
       recibidos.push(f.id);
-      const tel = soloDigitos_(f.telefono);
-      if (tel && telefonos[tel]) { repetidos.push(f.id); return; }
-      if (tel) telefonos[tel] = true;
+      const clave = f.id ? PREFIJO_ID + String(f.id) : "";
+      if (clave && (yaEscritos[clave] || escritosAhora[clave])) { repetidos.push(f.id); return; }
+      if (clave) escritosAhora[clave] = "1";
       const reclutador = reclutadorExacto_(f.reclutador);
       let info = f.informacion || "";
       if (!reclutador) info = [info, "Reclutador por revisar: " + (f.reclutador || "sin agente")].filter(Boolean).join(" · ");
@@ -126,6 +134,7 @@ function doPost(e) {
       rangoFecha.setValues(nuevas.map(function () { return [hoy]; }));
       rangoFecha.setNumberFormat(FORMATO_FECHA);
     }
+    if (Object.keys(escritosAhora).length) memoria.putAll(escritosAhora, SEGUNDOS_RECUERDA_ID);
     return respuesta_({ ok: true, agregados: nuevas.length, recibidos: recibidos, repetidos: repetidos, ultimoN: n });
   } catch (err) {
     return respuesta_({ ok: false, error: String(err && err.message || err) });

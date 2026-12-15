@@ -9871,7 +9871,8 @@ export default function LaCupula() {
   // Envío automático a Google Sheets: manda TODO lo marcado como pendiente (en orden de tanda y en
   // bloques Vini → Emiliana → Dickson → Lucas → Gregorio → Manuela). Lo llama Importar al confirmar y, además, el CRM del
   // líder lo intenta solo cada 15 s (y cada minuto si la hoja falló), así nadie tiene que apretar nada.
-  // Nunca hay dos envíos a la vez, y la hoja no repite teléfonos, así que reintentar es seguro.
+  // Nunca hay dos envíos a la vez, y la hoja no repite el mismo envío (mismo id), así que reintentar es
+  // seguro. Un contacto que llega otra vez (id nuevo) sí se agrega otra vez a la hoja.
   const [estadoSheets, setEstadoSheets] = useState(null);
   const enviandoSheetsRef = useRef(false);
   const enviarPendientesASheets = useCallback(async () => {
