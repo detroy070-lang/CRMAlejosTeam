@@ -5,7 +5,8 @@ import http from "node:http";
 import handler from "../api/chat.js";
 
 const PUERTO = process.env.PORT || 3000;
-const LIMITE_BYTES = 10 * 1024 * 1024; // los audios de candidatos van en base64
+// Los audios de candidatos van en base64 (~33% más pesados): un audio de 12MB llega como ~16MB.
+const LIMITE_BYTES = 20 * 1024 * 1024;
 
 function adaptarRespuesta(res) {
   res.status = (codigo) => { res.statusCode = codigo; return res; };

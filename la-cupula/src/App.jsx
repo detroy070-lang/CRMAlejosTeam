@@ -3,6 +3,7 @@ import { initializeApp } from "firebase/app";
 import { getDatabase, ref as rtdbRef, onValue as rtdbOnValue, set as rtdbSet, onDisconnect as rtdbOnDisconnect, update as rtdbUpdate, get as rtdbGet } from "firebase/database";
 import { io } from "socket.io-client";
 import { IDIOMAS, IDIOMA_STORAGE_KEY, idiomaDeUsuario, fijarIdioma, tr, localeFechas } from "./idioma.js";
+import { prepararAudioParaIA, formatoDuracion } from "./audioIA.js";
 
 // ── Conexión real y compartida a Firebase Realtime Database ──
 const FIREBASE_DB_URL = "https://the-cupule-7cd07-default-rtdb.firebaseio.com";
@@ -9328,20 +9329,19 @@ async function preguntarCupulaAI(historial) {
   return data.text || "(sin respuesta)";
 }
 
-// Tamaño máximo de audio: se queda por debajo del límite de 4.5MB por solicitud de Vercel
-// (Hobby) una vez convertido a base64 (~33% más pesado), dejando margen para el resto del
-// mensaje. Los audios de candidatos duran hasta 1:30, así que van sobrados en este límite.
-const TAMANO_MAX_AUDIO = 3.3 * 1024 * 1024; // 3.3MB del archivo original
+// El tamaño máximo y la compresión de audios largos viven en src/audioIA.js (antes había un tope
+// de 3.3MB que cortaba los audios de más o menos 1:30).
 
-// Le manda el audio (en base64) junto con el historial al backend, que lo envía a Gemini usando
-// su capacidad nativa de audio: en una sola llamada transcribe y aplica el formato de extracción.
-async function preguntarCupulaAIAudio(historial, archivoAudio) {
+// Le manda el audio (en base64) al backend, que lo envía a Gemini usando su capacidad nativa de
+// audio: en una sola llamada transcribe y arma la ficha del candidato. Solo se manda la línea del
+// audio (no la conversación anterior), para que cada ficha salga igual sin importar lo que se habló.
+async function preguntarCupulaAIAudio(mensajeAudio, archivoAudio) {
   const response = await fetch(`${CUPULA_AI_URL}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      messages: historial.map((m) => ({ role: m.autor === "usuario" ? "user" : "assistant", content: m.texto })),
-      audio: { mimeType: archivoAudio.tipo || "audio/ogg", data: archivoAudio.dataUrl.split(",")[1] },
+      messages: [{ role: "user", content: mensajeAudio }],
+      audio: { mimeType: archivoAudio.tipo || "audio/ogg", data: archivoAudio.base64 },
     }),
   });
   let data;
@@ -9382,19 +9382,20 @@ function CupulaAIView({ user }) {
     }
   };
 
-  // Sube un audio de candidato (.ogg / .mp3, hasta ~1:10) directo al chat: se transcribe y se
-  // le aplica el formato de extracción en un solo paso, sin pasos manuales adicionales.
+  // Sube un audio de candidato (.ogg, .mp3, .m4a, .wav; 2 a 3 minutos sin problema) directo al
+  // chat: se transcribe y se arma la ficha corta en un solo paso, sin pasos manuales adicionales.
   const onAudioSeleccionado = async (e) => {
     const file = e.target.files[0];
     e.target.value = ""; // permite volver a subir el mismo archivo si hace falta
     if (!file || cargando) return;
     setError("");
+    setCargando(true);
     try {
-      const archivoAudio = await leerArchivoComoDataUrl(file, TAMANO_MAX_AUDIO);
-      const nuevoHistorial = [...historial, { autor: "usuario", texto: `🎤 Audio enviado: ${archivoAudio.nombre}` }];
-      setHistorial(nuevoHistorial);
-      setCargando(true);
-      const respuesta = await preguntarCupulaAIAudio(nuevoHistorial, archivoAudio);
+      const archivoAudio = await prepararAudioParaIA(file);
+      const duracion = formatoDuracion(archivoAudio.duracion);
+      const mensajeAudio = `🎤 Audio enviado: ${archivoAudio.nombre}${duracion ? ` (${duracion})` : ""}`;
+      setHistorial((prev) => [...prev, { autor: "usuario", texto: mensajeAudio }]);
+      const respuesta = await preguntarCupulaAIAudio(mensajeAudio, archivoAudio);
       setHistorial((prev) => [...prev, { autor: "ia", texto: respuesta }]);
     } catch (err) {
       setError(err.message || "No se pudo procesar el audio. Intenta de nuevo.");
@@ -9430,7 +9431,7 @@ function CupulaAIView({ user }) {
           <input value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={(e) => e.key === "Enter" && enviar()}
             placeholder="Pregúntale algo a Cúpula AI..." disabled={cargando}
             style={{ flex: 1, background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, padding: "10px 12px", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 14, outline: "none" }} />
-          <label title="Subir audio de candidato (.ogg, .mp3 — hasta ~1:10) para transcribir y extraer datos" style={{
+          <label title="Subir audio de candidato (.ogg, .mp3, .m4a — 2 a 3 minutos sin problema) para armar su ficha" style={{
             display: "flex", alignItems: "center", justifyContent: "center", width: 44, borderRadius: 4,
             border: `1px solid ${COLORS.steel}`, background: COLORS.bgBase, cursor: cargando ? "default" : "pointer",
             opacity: cargando ? 0.5 : 1, fontSize: 18,

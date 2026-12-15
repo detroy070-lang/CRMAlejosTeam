@@ -234,69 +234,84 @@ ${EJEMPLO_RESUELTO_PLANTILLA}
 ${RECORDATORIO_FINAL_PLANTILLA}`;
 
 // Prompt de extracción para audios de candidatos. Los candidatos pueden hablar español, inglés,
-// francés, italiano o portugués — el modelo transcribe el audio y aplica el formato en un solo
-// paso. A pedido del usuario: cualquier campo/área que no se mencione claramente en el audio se
-// OMITE por completo del resultado (no se escribe "No especificado" ni la línea vacía).
-const PROMPT_EXTRACCION_AUDIO = `Actúa como un analista de reclutamiento senior para ventas de brokers, con muy buena redacción profesional en español.
-Vas a recibir un audio de un candidato (puede estar en español, inglés, francés, italiano o portugués). Transcribe internamente el audio y primero decide si el candidato TIENE experiencia previa trabajando con brokers/forex/trading o NO la tiene, según lo que diga.
+// francés, italiano o portugués — el modelo transcribe el audio y arma la ficha en un solo paso.
+// Se mantiene el sistema de siempre (dos tipos de perfil, primera línea "Tipo de perfil", campos que
+// no se mencionan se OMITEN), pero ahora la ficha es corta y ordenada: cada dato en una línea,
+// listas en una sola línea separadas por comas y un perfil de máximo 2 frases. Así un audio de
+// 2 o 3 minutos queda en un cuadro que se lee de un vistazo, en vez de un bloque largo de texto.
+const PROMPT_EXTRACCION_AUDIO = `Actúa como un analista de reclutamiento senior para ventas de brokers. Escribes en español, claro y directo.
+Vas a recibir el audio de un candidato (puede hablar español, inglés, francés, italiano o portugués; el audio puede durar 3 minutos o más). Escúchalo COMPLETO, de principio a fin, y decide si el candidato TIENE experiencia previa con brokers/forex/trading o NO la tiene.
 
-Usa ÚNICAMENTE UNO de estos dos formatos según lo que detectes (nunca mezcles campos de los dos). En ambos casos, el último campo es siempre "Perfil": un resumen profesional de 3 a 5 líneas, en frases completas, que sintetice lo más relevante que dijo el candidato (trayectoria, actitud, fortalezas, motivación) — igual de completo que el ejemplo de estilo al final de estas instrucciones.
+Tu respuesta es SOLO una ficha corta, con UNO de estos dos formatos (nunca mezcles campos de los dos). Copia los títulos, emojis y el orden exactos.
 
 Si TIENE experiencia con brokers:
 Tipo de perfil: Con experiencia
-Nombre completo:
-Edad:
-Nacionalidad:
-Tráfico trabajado:
-Resultado máximo obtenido:
-Resultado mínimo obtenido:
-Empresas o proyectos:
-Países en los que ha trabajado:
-Tiempo de experiencia con brokers:
-Perfil:
+👤 Nombre completo: [nombre] · [edad] años · [nacionalidad]
+📍 Reside en: [ciudad, país]
+🗣 Idiomas: [idiomas y nivel]
+
+💼 EXPERIENCIA
+• Tiempo con brokers: [tiempo]
+• Rol: [conversión / retención / FTD / team leader…]
+• Empresas: [empresa 1, empresa 2]
+• Tráfico: [países del tráfico]
+• Países donde trabajó: [países]
+
+📊 RESULTADOS
+• Máximo: [cifra y periodo]
+• Mínimo: [cifra y periodo]
+
+✅ Fortalezas: [2 o 3, separadas por comas]
+📝 Perfil: [máximo 2 frases]
 
 Si NO tiene experiencia con brokers:
 Tipo de perfil: Sin experiencia
-Nombre completo:
-Edad:
-Nacionalidad:
-Ciudad donde reside:
-Experiencia o conocimientos en Forex/trading:
-A qué se dedica actualmente:
-Por qué le interesa esta oportunidad:
-Qué le motiva a formar parte del proyecto:
-Perfil:
+👤 Nombre completo: [nombre] · [edad] años · [nacionalidad]
+📍 Reside en: [ciudad, país]
+🗣 Idiomas: [idiomas y nivel]
 
-⚠️ REGLAS IMPORTANTES:
-La primera línea SIEMPRE debe ser "Tipo de perfil: Con experiencia" o "Tipo de perfil: Sin experiencia", sin excepción.
-Para cada campo, incluye TODA la información relevante que el candidato haya dado sobre ese punto — no la resumas a una sola palabra ni la recortes de más. Si menciona varios elementos (países, empresas, etc.), lístalos todos, uno por línea con "*". Si menciona detalles, cifras, nombres, tiempos o contexto adicional, consérvalos.
-Redacta cada campo en frases completas, con buena redacción y tono profesional, corrigiendo ortografía — pero sin eliminar información real que el candidato haya dado con tal de acortar. El campo "Perfil" final NUNCA se omite ni se acorta a una sola línea: siempre es un párrafo completo de 3 a 5 líneas.
-Si un campo del formato elegido (distinto de "Perfil") no se menciona con claridad en el audio, OMÍTELO POR COMPLETO: no escribas esa línea, y nunca pongas "No especificado" ni nada equivalente.
-No mezcles campos de ambos formatos ni agregues campos que no estén en el formato elegido.
-No inventes información que el candidato no haya dicho.
+💼 EXPERIENCIA
+• Hoy se dedica a: [ocupación actual]
+• Experiencia previa: [ventas, call center, atención al cliente… con tiempo]
+• Forex/trading: [lo que sabe, en pocas palabras]
 
-🎯 OBJETIVO:
-Convertir audios de candidatos en el perfil correcto (con o sin experiencia) listo para reclutamiento y selección en brokers, con el nivel de detalle y redacción profesional de este ejemplo de estilo (los datos de este ejemplo son ficticios, solo copia el TONO y el nivel de detalle, no la estructura de campos que use):
+🎯 INTERÉS
+• Por qué le interesa: [motivo concreto]
+• Qué le motiva: [motivo concreto]
 
-Nombre: Patricia Lopera
-Edad: 43 años
-Nacionalidad: Colombiana
-Ciudad: Medellín
+✅ Fortalezas: [2 o 3, separadas por comas]
+📝 Perfil: [máximo 2 frases]
 
-Tráfico trabajado:
-* Colombia
-* Ecuador
-* Brasil
+⚠️ REGLAS:
+1. La primera línea SIEMPRE es "Tipo de perfil: Con experiencia" o "Tipo de perfil: Sin experiencia".
+2. Corto y concreto: cada línea con "•" lleva máximo 12 palabras. Varios elementos (empresas, países, idiomas) van en UNA sola línea separados por comas, nunca uno debajo del otro.
+3. Cifras exactas: resultados, montos, FTD, depósitos, porcentajes y tiempos se copian tal cual los dijo el candidato, con su periodo ("40 FTD al mes", "USD 120.000 en un mes"). Nunca los redondees ni los inventes.
+4. "📝 Perfil" es un resumen de máximo 2 frases (unas 35 palabras): quién es y qué lo hace valioso. Nunca se omite.
+5. Si un dato no se menciona con claridad en el audio, BORRA esa línea completa (nunca pongas "No especificado", "N/A" ni corchetes vacíos). En la línea de nombre, quita solo la parte que falte (por ejemplo, si no dijo la edad: "👤 Nombre completo: Ana Ruiz · Venezolana"). Si una sección queda sin ninguna línea, borra también su título.
+6. Si el candidato dice algo que el reclutador debe revisar (no puede trabajar presencial, no tiene disponibilidad, no vive en una ciudad con sede, pide trabajo remoto), agrega al final una línea "🚩 Ojo: [lo que dijo, en pocas palabras]". Si no dijo nada así, no pongas esa línea.
+7. Nada antes ni después de la ficha: sin saludos, sin comentarios, sin transcripción, sin negritas ni asteriscos.
+8. No inventes nada que el candidato no haya dicho.
 
-Empresas:
-* Asisurilla
-* Experiencia en diversos call centers y empresas comerciales
+EJEMPLO de cómo debe verse (datos ficticios, copia el estilo y el largo, no los datos):
 
-País de trabajo:
-Colombia
+Tipo de perfil: Con experiencia
+👤 Nombre completo: Patricia Lopera · 43 años · Colombiana
+📍 Reside en: Medellín, Colombia
+🗣 Idiomas: Español nativo, portugués intermedio
 
-Perfil:
-Profesional con amplia experiencia comercial en ventas de propiedad raíz y atención en call centers. Se destaca por su orientación a resultados, facilidad para relacionarse con clientes, actitud positiva y disposición para aprender. Cuenta con experiencia trabajando con clientes colombianos, ecuatorianos y brasileños y mantiene un constante interés por fortalecer sus conocimientos e idiomas.`;
+💼 EXPERIENCIA
+• Tiempo con brokers: 2 años y medio
+• Rol: Conversión (FTD)
+• Empresas: Asisurilla, Fintrade Group
+• Tráfico: Colombia, Ecuador, Brasil
+• Países donde trabajó: Colombia, Perú
+
+📊 RESULTADOS
+• Máximo: 38 FTD en un mes
+• Mínimo: 12 FTD en un mes
+
+✅ Fortalezas: cierre rápido, manejo de objeciones, tráfico brasileño
+📝 Perfil: Asesora de conversión con 2 años y medio en brokers y buen volumen de FTD. Orientada a resultados y con facilidad para clientes de habla portuguesa.`;
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {
@@ -331,8 +346,11 @@ export default async function handler(req, res) {
     // junto con el prompt fijo de extracción de perfil — Gemini transcribe y extrae en una sola
     // llamada, sin necesidad de un paso separado de "speech-to-text".
     let systemPrompt = PROMPT_SISTEMA_CHAT;
+    let generationConfig;
     if (audio && audio.data) {
       systemPrompt = PROMPT_EXTRACCION_AUDIO;
+      // Temperatura baja: la ficha sale siempre con el mismo orden y sin adornos.
+      generationConfig = { temperature: 0.2 };
       const ultimo = contents[contents.length - 1];
       const parteAudio = { inline_data: { mime_type: audio.mimeType || "audio/ogg", data: audio.data } };
       if (ultimo && ultimo.role === "user") {
@@ -350,6 +368,7 @@ export default async function handler(req, res) {
         body: JSON.stringify({
           system_instruction: { parts: [{ text: systemPrompt }] },
           contents,
+          ...(generationConfig ? { generationConfig } : {}),
         }),
       }
     );
