@@ -946,6 +946,17 @@ function recordarOrden(nombre, valor) {
   for (const [clave, x] of Object.entries(valor)) if (x) mapa[clave] = x.o || 0;
 }
 
+// Una lista que llega SIN algunos registros (porque la pantalla que la armó todavía no los tenía,
+// o los tenía en una copia vieja) NO los borra: se vuelven a agregar tal como estaban. Solo se borran
+// los ids que se piden borrar a propósito (vaciar la papelera). Así ningún contacto que entró a
+// Tráfico se pierde por un guardado de otra pantalla, aunque se repita el nombre o el teléfono.
+function conservarFaltantes(actual, siguiente, borrar) {
+  const quedan = new Set((siguiente || []).map((r) => r && r.id));
+  const permitidos = new Set(borrar || []);
+  const faltan = (actual || []).filter((r) => r && !quedan.has(r.id) && !permitidos.has(r.id));
+  return faltan.length ? [...(siguiente || []), ...faltan] : siguiente;
+}
+
 // Escribe en Firebase SOLO los registros de "siguiente" que cambiaron respecto de "actual".
 // Protección extra: si un registro llegó de otra persona hace menos de 15 segundos y esta
 // pantalla todavía no lo había visto, no se pisa ni se borra (evita revertir su cambio).
@@ -1821,7 +1832,10 @@ function numerosParaImportacion(candidatos, borradores, loteId, nombreDeAgente =
 // cuántas tiene cada día. El día es la fecha con la que el contacto entró a Tráfico (c.fecha =
 // día en que se importó o se le asignó). Los desechados siguen contando porque siguen en Tráfico.
 function totalesTrafico(candidatos, agenteId) {
-  const lista = (candidatos || []).filter((c) => c && !c.eliminado && (!agenteId || c.agenteId === agenteId));
+  const delAgente = (candidatos || []).filter((c) => c && (!agenteId || c.agenteId === agenteId));
+  const lista = delAgente.filter((c) => !c.eliminado);
+  // Los de la papelera no cuentan en el total, pero se muestran aparte para que nadie "desaparezca".
+  const enPapelera = delAgente.length - lista.length;
   const cuenta = {};
   let desechados = 0;
   lista.forEach((c) => {
@@ -1830,7 +1844,16 @@ function totalesTrafico(candidatos, agenteId) {
     if (c.desechado) desechados++;
   });
   const porDia = Object.keys(cuenta).sort((a, b) => (a === "sin fecha" ? 1 : b === "sin fecha" ? -1 : a < b ? 1 : a > b ? -1 : 0)).map((fecha) => ({ fecha, cantidad: cuenta[fecha] }));
-  return { total: lista.length, desechados, porDia };
+  return { total: lista.length, desechados, enPapelera, porDia };
+}
+// Cuántos llegaron a Tráfico en un día (todo el equipo o un agente), y de esos cuántos están
+// desechados (ocultos en la lista por defecto) o en la papelera. Así el número del día cuadra con
+// lo que se importó y con la hoja. Solo LEE.
+function resumenDelDia(candidatos, dia, agenteId) {
+  const delDia = (candidatos || []).filter((c) => c && diaDeContacto(c) === dia && (!agenteId || c.agenteId === agenteId));
+  const enPapelera = delDia.filter((c) => c.eliminado).length;
+  const desechados = delDia.filter((c) => !c.eliminado && c.desechado).length;
+  return { llegaron: delDia.length, enPapelera, desechados, visibles: delDia.length - enPapelera - desechados };
 }
 function totalesPorAgente(candidatos, agentes) {
   return (agentes || []).map((a) => ({ id: a.id, nombre: a.nombre, total: totalesTrafico(candidatos, a.id).total }));
@@ -1953,7 +1976,9 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
 
   const filtrados = asignadosOTodos.filter((c) => {
     if (diaDeContacto(c) !== fechaSeleccionada) return false; // páginas por día (hora real de la tanda)
-    if (filtro !== "desechados" && c.desechado) return false; // ocultos por defecto, no borrados
+    // En "Todos" los desechados SÍ se ven (con su etiqueta "Desechado"), para que el día cuadre con lo
+    // que se importó y con la hoja. En los demás filtros (pendientes, no contestó...) siguen fuera.
+    if (filtro !== "desechados" && filtro !== "todos" && c.desechado) return false;
     if (esLider) {
       if (filtroAgenteTrafico === "mios" && c.agenteId !== user.id) return false;
       if (filtroAgenteTrafico !== "todos" && filtroAgenteTrafico !== "mios" && c.agenteId !== filtroAgenteTrafico) return false;
@@ -2130,6 +2155,18 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
             {tot.desechados > 0 && (
               <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted }}>{tr("Incluye {n} desechados", { n: tot.desechados })}</div>
             )}
+            {tot.enPapelera > 0 && (
+              <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted }}>{tr("Además {n} en la papelera (no cuentan en el total)", { n: tot.enPapelera })}</div>
+            )}
+            {(() => {
+              const r = resumenDelDia(candidatos, fechaSeleccionada, agenteFiltro);
+              if (!r.llegaron) return null;
+              return (
+                <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.white, marginTop: 8 }}>
+                  {tr("Este día llegaron {n}: {v} en la lista, {d} desechados (ocultos), {p} en la papelera.", { n: r.llegaron, v: r.visibles, d: r.desechados, p: r.enPapelera })}
+                </div>
+              );
+            })()}
             {!agenteFiltro && agentesDisponibles.length > 0 && (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
                 {totalesPorAgente(candidatos, agentesDisponibles).map((a) => (
@@ -2900,8 +2937,8 @@ function AsistenciaView({ usuarios, asistencia, onUpdateAsistencia, onUpdateUsua
 function PapeleraView({ candidatos, onUpdate }) {
   const eliminados = candidatos.filter((c) => c.eliminado);
   const restaurar = (id) => onUpdate(candidatos.map((c) => (c.id === id ? { ...c, eliminado: false } : c)));
-  const purgar = (id) => onUpdate(candidatos.filter((c) => c.id !== id));
-  const vaciarTodo = () => onUpdate(candidatos.filter((c) => !c.eliminado));
+  const purgar = (id) => onUpdate(candidatos.filter((c) => c.id !== id), [id]);
+  const vaciarTodo = () => onUpdate(candidatos.filter((c) => !c.eliminado), eliminados.map((c) => c.id));
 
   return (
     <div>
@@ -9859,8 +9896,11 @@ export default function LaCupula() {
     try { window.localStorage.removeItem(SESION_STORAGE_KEY); } catch (e) {}
   };
   // Cada "update" guarda solo los registros que cambiaron (ver escribirLista).
-  const updateCandidatos = useCallback((next) => {
-    escribirLista("candidatos", candidatosRef.current, next); candidatosRef.current = next; setCandidatos(next);
+  // "borrar" = ids que se quieren eliminar de verdad (solo la papelera). Cualquier otro que falte en
+  // "next" se conserva (ver conservarFaltantes): un guardado nunca borra contactos por accidente.
+  const updateCandidatos = useCallback((next, borrar) => {
+    const lista = conservarFaltantes(candidatosRef.current, next, borrar);
+    escribirLista("candidatos", candidatosRef.current, lista); candidatosRef.current = lista; setCandidatos(lista);
   }, []);
   // Contactos que la hoja de Google Sheets ya recibió: se quita la marca de pendiente.
   const marcarEnSheets = useCallback((ids) => {

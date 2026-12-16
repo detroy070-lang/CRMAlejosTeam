@@ -6,7 +6,7 @@ const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'App.jsx'), 'utf8'
 const tramo = (a, b) => app.slice(app.indexOf(a), app.indexOf(b))
 const codigo = tramo('// ===== Totales de Tráfico (lógica) =====', '// ===== Fin Totales de Tráfico (lógica) =====')
 const dia = tramo('// ===== Día de un contacto =====', '// ===== Fin día de un contacto =====')
-const T = new Function(dia + codigo + '\nreturn { totalesTrafico, totalesPorAgente, diaDeContacto, fechaLocal };')()
+const T = new Function(dia + codigo + '\nreturn { totalesTrafico, totalesPorAgente, diaDeContacto, fechaLocal, resumenDelDia };')()
 
 const candidatos = [
   { id: '1', agenteId: 'vini', fecha: '2026-12-08' },
@@ -59,4 +59,12 @@ console.log('TODO OK')
   assert.strictEqual(T.diaDeContacto({ fecha: '2026-12-08' }), '2026-12-08')
   assert.strictEqual(T.fechaLocal(new Date(2026, 0, 5, 23, 59)), '2026-01-05')
   console.log('OK: día real de la tanda')
+}
+
+{
+  const r = T.resumenDelDia(candidatos, '2026-12-08', null)
+  assert.deepStrictEqual(r, { llegaron: 2, enPapelera: 0, desechados: 1, visibles: 1 })
+  assert.strictEqual(T.totalesTrafico(candidatos, 'vini').enPapelera, 1)
+  assert.deepStrictEqual(T.resumenDelDia(candidatos, '2026-12-07', 'vini'), { llegaron: 1, enPapelera: 1, desechados: 0, visibles: 0 })
+  console.log('OK: resumen del día con desechados y papelera')
 }
