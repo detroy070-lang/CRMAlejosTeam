@@ -71,10 +71,12 @@ assert.deepStrictEqual(r.contactos.map((c) => [c.nombre, c.telefono, c.pais]), [
   ['Maria Prueba', '+573000000041', 'Colombia'],
   ['Luis Prueba', '4120000042', 'Venezuela'], // sin Мобільний: número de WhatsApp; país por la bandera
   ['Ana Prueba', '@ana_prueba', 'Perú'],
+  ['Sin Numero', '', 'Ecuador'],
 ])
 assert.ok(/Ciudad: Santa Marta/.test(r.contactos[1].notas))
 assert.ok(/Ciudad: Caracas/.test(r.contactos[2].notas))
-assert.deepStrictEqual(r.omitidos.map((o) => o.motivo), ['no tiene un número de teléfono claro']) // "Sin Numero", con aviso
+assert.deepStrictEqual(r.omitidos, []) // "Sin Numero" entra igual, marcado para revisar
+assert.ok(/número de teléfono claro/.test(r.contactos[4].revisar))
 assert.ok(r.contactos.every((c) => !/alejandro/i.test(c.nombre)))
 console.log('OK 3: varios mensajes seguidos')
 

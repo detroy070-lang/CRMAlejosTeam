@@ -108,8 +108,11 @@ const casos8 = P.parseMensajesTelegram([
   "Ім'я: Solo Fecha",
   "Дата народження: 01.02.2000",
 ].join("\n"))
-assert.strictEqual(casos8.length, 1) // "Solo Fecha" no tiene teléfono: no se inventa uno con la fecha
-assert.deepStrictEqual(P.analizarMensajesTelegram("Ім'я: Solo Fecha\nДата народження: 01.02.2000").omitidos, [{ resumen: "Ім'я: Solo Fecha / Дата народження: 01.02.2000", motivo: 'no tiene un número de teléfono claro' }])
+// "Solo Fecha" no tiene teléfono: no se inventa uno con la fecha, pero entra igual para revisarlo.
+assert.strictEqual(casos8.length, 2)
+assert.strictEqual(casos8[1].telefono, '')
+assert.ok(/número de teléfono claro/.test(casos8[1].revisar))
+assert.deepStrictEqual(P.analizarMensajesTelegram("Ім'я: Solo Fecha\nДата народження: 01.02.2000").omitidos, [])
 assert.strictEqual(casos8[0].telefono, '+57 300 000 0007')
 assert.strictEqual(casos8[0].notas, 'Fecha de nacimiento: 12.03.1995')
 console.log('OK 8: fecha y teléfono separados al importar')
@@ -138,11 +141,11 @@ const P9 = P.analizarMensajesTelegram([
   'Мобільний: +380 50 000 0023',
 ].join('\n'))
 assert.deepStrictEqual(P9.contactos.map((c) => [c.nombre, c.telefono]), [
-  ['Juan Prueba', '+57 300 000 0020'], ['Olena Prueba', '+380 50 000 0021'], ['Sin nombre', '+380 50 000 0022'], ['Petro Prueba', '+380 50 000 0023'],
+  ['Juan Prueba', '+57 300 000 0020'], ['Olena Prueba', '+380 50 000 0021'], ['Sin nombre', '+380 50 000 0022'], ['Sin Telefono', ''], ['Petro Prueba', '+380 50 000 0023'],
 ])
 assert.ok(/B1/.test(P9.contactos[2].revisar))
 assert.ok(!P9.contactos[0].revisar)
-assert.deepStrictEqual(P9.omitidos, [{ resumen: 'Nombre: Sin Telefono / Idiomas: Español', motivo: 'no tiene un número de teléfono claro' }])
+assert.deepStrictEqual(P9.omitidos, []) // "Sin Telefono" entra igual, marcado para revisar
 for (const n of ['B1', 'c2', 'A12', '12345', 'olena@prueba.com', '+57 300', '12.03.1995', '', 'x']) assert.strictEqual(P.nombreCreible(n), false, n)
 for (const n of ['Juan Pérez', 'Олена Іваненко', "D'Artagnan", 'Ana María']) assert.strictEqual(P.nombreCreible(n), true, n)
 for (const l of ['Німецька: B1', 'Сімейний стан: x', 'Імейл: a@b.c', 'Дім: так']) assert.strictEqual(P.esLineaNombre(l), false, l)

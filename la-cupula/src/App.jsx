@@ -747,7 +747,9 @@ function parseMensajeIndividual(bloqueOriginal) {
     const sinFecha = lineas.filter((l) => !lineasFecha.has(l)).join("\n");
     telefono = buscarTelefono(sinFecha);
   }
-  if (!telefono) return { omitido: true, motivo: "no tiene un número de teléfono claro", resumen: resumenMensaje(bloque) };
+  // Sin número claro TAMBIÉN entra (regla de Daniel: se importan todos). Queda sin teléfono y con el
+  // mensaje completo en la nota, marcado para revisarlo a mano.
+  const sinNumero = !telefono;
 
   // País: se detecta automáticamente por el indicativo telefónico, no por texto.
   // País: primero la bandera del encabezado (dice de dónde es la persona); si no hay, el indicativo.
@@ -783,7 +785,9 @@ function parseMensajeIndividual(bloqueOriginal) {
     nacimiento && `Fecha de nacimiento: ${nacimiento}`,
     ciudad && `Ciudad: ${ciudad}`,
     experienciaTexto && `Experiencia en call center: ${experienciaTexto}`,
+    sinNumero && `Mensaje sin número claro: ${resumenMensaje(bloque)}`,
   ].filter(Boolean).join(" · ");
+  if (sinNumero) revisar = [revisar, "No tiene un número de teléfono claro. Escríbelo a mano."].filter(Boolean).join(" ");
 
   return { nombre, telefono, pais, idiomas, experiencia, ...(notas ? { notas } : {}), ...(revisar ? { revisar } : {}) };
 }
@@ -2505,9 +2509,10 @@ function parseTablaTrafico(texto) {
     const cs = separarCeldas(linea);
     const telefono = celda(cs, "telefono");
     const nombreCelda = celda(cs, "nombre");
-    if (!telefono) { omitidas.push({ fila: numFila, resumen: nombreCelda || cs.filter((x) => x && x.trim()).slice(0, 2).join(" / "), motivo: "no tiene número de teléfono" }); continue; }
-    // Teléfono creíble, o usuario de Telegram (con o sin "@") como en Tráfico Propio.
-    if (!esTelefonoCreible(telefono) && !/^@?[A-Za-z][\w.]{3,31}$/.test(telefono)) { omitidas.push({ fila: numFila, resumen: `${nombreCelda || "Sin nombre"} — ${telefono}`, motivo: "el número de teléfono no es claro" }); continue; }
+    // Sin número, o con un número que no es claro, la fila TAMBIÉN entra (se importan todos) y queda
+    // marcada para revisarla a mano. Teléfono creíble o usuario de Telegram (con o sin "@") pasa normal.
+    const numeroDudoso = !telefono ? "La fila no tiene número de teléfono. Escríbelo a mano."
+      : (!esTelefonoCreible(telefono) && !/^@?[A-Za-z][\w.]{3,31}$/.test(telefono)) ? `El número no es claro ("${telefono}"). Revísalo.` : "";
     const notas = [
       celda(cs, "edad") && `Edad: ${celda(cs, "edad")}`,
       celda(cs, "ciudad") && `Ciudad: ${celda(cs, "ciudad")}`,
@@ -2517,6 +2522,7 @@ function parseTablaTrafico(texto) {
     const nombre = nombreCreible(nombreCelda) ? nombreCelda : "";
     const fila = { nombre, telefono, idiomas: celda(cs, "idiomas"), pais: celda(cs, "pais") || celda(cs, "ciudad"), notas };
     if (!nombre) fila.revisar = nombreCelda ? `El nombre no es claro ("${nombreCelda}"). Escríbelo a mano.` : "La fila no tiene nombre. Escríbelo a mano.";
+    if (numeroDudoso) fila.revisar = [fila.revisar, numeroDudoso].filter(Boolean).join(" ");
     filas.push(fila);
   }
   return { filas, omitidas, error: null };
@@ -2561,7 +2567,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
       setSheetsUrl(url); setSheetsUrlEditando(url);
     });
   }, []);
-  const pendientesSheets = candidatos.filter((c) => c.sheetsPendiente && !c.eliminado);
+  const pendientesSheets = candidatos.filter((c) => c.sheetsPendiente);
 
   // El envío lo hace la app sola (ver enviarPendientesASheets en App): al importar y, si la hoja no
   // contestó, otra vez cada pocos segundos mientras el líder tenga el CRM abierto. El botón es solo
@@ -2620,12 +2626,15 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
       if (modo === "tabla") {
         const { filas, omitidas, error } = parseTablaTrafico(texto);
         if (error) { setAvisoTabla(error); setBorradores(null); return; }
-        const { nuevas, repetidas } = separarRepetidos(filas, candidatos);
-        setOmitidos([
-          ...(omitidas || []).map((o) => ({ resumen: `Fila ${o.fila}: ${o.resumen || "(sin nombre)"}`, motivo: o.motivo })),
-          ...repetidas.map((r) => ({ resumen: `${r.nombre || "Sin nombre"} — ${r.telefono}`, motivo: "ya está en la app (mismo número o Telegram)" })),
-        ]);
-        parseados = nuevas.map((f) => ({ ...f, nombre: f.nombre || "Sin nombre", experiencia: "", fuente }));
+        // Los repetidos (mismo número o Telegram que ya está en la app) TAMBIÉN entran, cada uno con su
+        // agente: solo se marcan para que se vea que ya habían llegado antes.
+        const { repetidas } = separarRepetidos(filas, candidatos);
+        const yaEstaban = new Set(repetidas);
+        setOmitidos((omitidas || []).map((o) => ({ resumen: `Fila ${o.fila}: ${o.resumen || "(sin nombre)"}`, motivo: o.motivo })));
+        parseados = filas.map((f) => ({
+          ...f, nombre: f.nombre || "Sin nombre", experiencia: "", fuente,
+          ...(yaEstaban.has(f) ? { repetido: true, revisar: [f.revisar, "Repetido: este número ya había llegado antes. Entra igual."].filter(Boolean).join(" ") } : {}),
+        }));
       } else {
         const { contactos, omitidos: om } = analizarMensajesTelegram(texto);
         setOmitidos(om);
@@ -2661,7 +2670,8 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
     const numeros = numerosParaImportacion(candidatos, borradores, loteId, nombreDe);
     // Todo lo que llega por Telegram queda marcado para la hoja y la app lo manda sola (lo importado
     // desde una hoja ya está en una hoja, por eso no se manda).
-    const aSheets = modo === "telegram";
+    // Regla de Daniel: todo lo que entra se manda a la hoja, venga de Telegram o de una tabla.
+    const aSheets = true;
     const nuevos = borradores.map((b, i) => ({
       id: "c" + Date.now() + "_" + i,
       ...(aSheets ? { sheetsPendiente: true } : {}),
@@ -2851,7 +2861,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
           )}
           {borradores.map((b) => (
             <div key={b.key} style={{ border: `1px solid ${b.revisar && (!b.nombre || b.nombre === "Sin nombre") ? COLORS.neonAmber : COLORS.border}`, borderRadius: 4, padding: 12, marginBottom: 10 }}>
-              {b.revisar && (!b.nombre || b.nombre === "Sin nombre") && (
+              {b.revisar && (
                 <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.neonAmber, marginBottom: 8 }}>{tr(b.revisar)}</div>
               )}
               <div style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
@@ -9921,7 +9931,8 @@ export default function LaCupula() {
       const cfg = await fetchData(k("sheets_config"));
       const url = cfg && cfg.url;
       if (!url) return { sinEnlace: true };
-      const pendientes = (candidatosRef.current || []).filter((c) => c.sheetsPendiente && !c.eliminado);
+      // También los que alguien mandó a la papelera antes del envío: a la hoja llegan TODOS.
+      const pendientes = (candidatosRef.current || []).filter((c) => c.sheetsPendiente);
       if (pendientes.length === 0) return { ok: true, nada: true };
       setEstadoSheets({ ok: true, texto: tr("Enviando {n} a Google Sheets…", { n: pendientes.length }) });
       const filas = filasParaSheetsAuto(pendientes, (id) => nombreUsuarioPorId(id, usersRef.current || []));
