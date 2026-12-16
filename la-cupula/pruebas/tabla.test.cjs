@@ -14,9 +14,12 @@ const T = new Function(
 // 1) Tráfico Empresa (tabulaciones, con títulos).
 let r = T.parseTablaTrafico('Nombre\tEdad\tIdioma\tCiudad\tNumero telefono\tInformacion\nAna Prueba\t25\tEspañol\tMedellín\t+57 300 000 0001\tTiene experiencia\n\t\t\t\t\t\nSin Tel\t30\t\t\t\t')
 assert.strictEqual(r.error, null)
-assert.deepStrictEqual(r.filas, [{ nombre: 'Ana Prueba', telefono: '+57 300 000 0001', idiomas: 'Español', pais: 'Medellín', notas: 'Edad: 25 · Ciudad: Medellín · Tiene experiencia' }])
-// La fila "Sin Tel" no se salta en silencio: queda en omitidas con su número de fila y el motivo.
-assert.deepStrictEqual(r.omitidas, [{ fila: 4, resumen: 'Sin Tel', motivo: 'no tiene número de teléfono' }])
+assert.deepStrictEqual(r.filas[0], { nombre: 'Ana Prueba', telefono: '+57 300 000 0001', idiomas: 'Español', pais: 'Medellín', notas: 'Edad: 25 · Ciudad: Medellín · Tiene experiencia' })
+// La fila "Sin Tel" entra igual (se importan todos), marcada para escribir el número a mano.
+assert.strictEqual(r.filas.length, 2)
+assert.deepStrictEqual([r.filas[1].nombre, r.filas[1].telefono], ['Sin Tel', ''])
+assert.ok(/no tiene número/.test(r.filas[1].revisar))
+assert.deepStrictEqual(r.omitidas, [])
 console.log('OK 1: Tráfico Empresa')
 
 // 2) Tráfico Propio (otro orden de columnas, usuario de Telegram).
@@ -55,10 +58,11 @@ r = T.parseTablaTrafico([
   'Marta Prueba\t\t+57 300 000 0013',
 ].join('\n'))
 assert.deepStrictEqual(r.filas.map((f) => [f.nombre, f.telefono]), [
-  ['', '+57 300 000 0010'], ['Carla Prueba', '+57 300 000 0011'], ['', '+57 300 000 0012'], ['Marta Prueba', '+57 300 000 0013'],
+  ['', '+57 300 000 0010'], ['Carla Prueba', '+57 300 000 0011'], ['', '+57 300 000 0012'], ['Pedro Prueba', '12.03.1995'], ['Marta Prueba', '+57 300 000 0013'],
 ])
 assert.ok(/B1/.test(r.filas[0].revisar))
 assert.ok(!r.filas[1].revisar)
-assert.deepStrictEqual(r.omitidas, [{ fila: 5, resumen: 'Pedro Prueba — 12.03.1995', motivo: 'el número de teléfono no es claro' }])
+assert.ok(/no es claro/.test(r.filas[3].revisar))
+assert.deepStrictEqual(r.omitidas, [])
 console.log('OK 5: nombres raros y filas omitidas con motivo')
 console.log('TODO OK')
