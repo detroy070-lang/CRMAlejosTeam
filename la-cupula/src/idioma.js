@@ -170,6 +170,8 @@ export const TEXTOS_PT = {
   "TOTAL DE PERSONAS EN TRÁFICO": "TOTAL DE PESSOAS NO TRÁFEGO",
   "PERSONAS EN TRÁFICO DE {nombre}": "PESSOAS NO TRÁFEGO DE {nombre}",
   "Incluye {n} desechados": "Inclui {n} descartados",
+  "Además {n} en la papelera (no cuentan en el total)": "Além disso, {n} na lixeira (não contam no total)",
+  "Este día llegaron {n}: {v} en la lista, {d} desechados (ocultos), {p} en la papelera.": "Neste dia chegaram {n}: {v} na lista, {d} descartados (ocultos), {p} na lixeira.",
   "Ver por día": "Ver por dia",
   "POR DÍA (día en que le llegó)": "POR DIA (dia em que chegou)",
   "No tiene contactos en Tráfico.": "Não tem contatos no Tráfego.",
