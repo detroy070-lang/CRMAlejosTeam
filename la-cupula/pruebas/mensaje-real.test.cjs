@@ -86,4 +86,19 @@ assert.deepStrictEqual(X.leerEncabezado('🇨🇴 Bogotá Ісп🇪🇸'), { pa
 assert.deepStrictEqual(X.leerEncabezado('🇲🇽Ісп БО🇪🇸'), { pais: 'México', ciudad: '' })
 assert.strictEqual(X.leerEncabezado('alejandro lopez'), null)
 console.log('OK 4: encabezado con bandera')
+
+// 5) Daniel, 2026-12-17: mandó 64 y detectaba 65. La línea "[fecha hora] Alejandro Lopez:" que
+// Telegram pone al copiar no es un contacto; los contactos reales (también repetidos) sí entran.
+{
+  const PEGADO = ['[12/17/2026 5:32 AM] Alejandro Lopez:', JOHAN, '', '[12/17/2026 5:33 AM] Alejandro Lopez:', JOHAN, '', '[12/17/2026 5:34 AM] Alejandro Lopez: Ім`я : Ana', 'Мобільний : +573001112233'].join('\n')
+  const r5 = X.analizarMensajesTelegram(PEGADO)
+  assert.strictEqual(r5.contactos.length, 3)
+  assert.deepStrictEqual(r5.contactos.map((c) => c.nombre), ['Johan', 'Johan', 'Ana'])
+  assert.ok(r5.contactos.every((c) => !/sin número/i.test(c.notas || '')))
+  assert.deepStrictEqual(r5.omitidos, [])
+  // Un bloque sin nombre ni teléfono no es contacto, pero se avisa.
+  const r6 = X.analizarMensajesTelegram('alejandro lopez\nhola equipo\n\nІм`я : Ana\nМобільний : +573001112233')
+  assert.strictEqual(r6.contactos.length, 1)
+  console.log('OK 5: encabezados de Telegram no cuentan como contactos')
+}
 console.log('TODO OK')

@@ -798,7 +798,9 @@ function parseMensajeIndividual(bloqueOriginal) {
 function analizarMensajesTelegram(textoCompleto) {
   if (!textoCompleto || !String(textoCompleto).trim()) return { contactos: [], omitidos: [] };
 
-  const lineas = String(textoCompleto).replace(/\r/g, "").split("\n");
+  // Las líneas de encabezado que Telegram pone al copiar ("[12/17/2026 5:32 AM] Alejandro Lopez:")
+  // son de quien reenvía, no de un candidato: se quitan (y si traen texto después, se deja el texto).
+  const lineas = String(textoCompleto).replace(/\r/g, "").split("\n").map(quitarEncabezadoTelegram);
 
   // La señal de "aquí empieza un candidato nuevo" es la línea del nombre (ver esLineaNombre),
   // no las líneas en blanco (a veces separan candidatos, a veces separan campos de UN MISMO
@@ -838,12 +840,22 @@ function analizarMensajesTelegram(textoCompleto) {
   const contactos = [], omitidos = [];
   bloquesCrudos.forEach((bloque) => {
     if (!bloque || !bloque.trim()) return;
+    // Un bloque sin línea de nombre y sin ningún número de 7 dígitos o más no es un contacto: no se
+    // importa, pero se muestra en "omitidos" para que nada se pierda en silencio.
+    const tieneNombre = bloque.split("\n").some(esLineaNombre);
+    const tieneNumero = /\d{7,}/.test(bloque.replace(/[\s().-]/g, ""));
+    if (!tieneNombre && !tieneNumero) { omitidos.push({ resumen: resumenMensaje(bloque), motivo: "Sin nombre ni teléfono: no es un contacto" }); return; }
     const r = parseMensajeIndividual(bloque);
     if (!r) return;
     if (r.omitido) omitidos.push({ resumen: r.resumen, motivo: r.motivo });
     else contactos.push(r);
   });
   return { contactos, omitidos };
+}
+// "[12/17/2026 5:32 AM] Alejandro Lopez: texto" → "texto"; "[17.12.2026 05:32] Nombre:" → "".
+function quitarEncabezadoTelegram(linea) {
+  const m = String(linea == null ? "" : linea).match(/^\s*\[\s*\d{1,4}[./-]\d{1,2}[./-]\d{1,4},?\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:[ap]\.?\s?m\.?)?\s*\][^:\n]{0,60}:\s*(.*)$/i);
+  return m ? m[1] : linea;
 }
 function parseMensajesTelegram(textoCompleto) { return analizarMensajesTelegram(textoCompleto).contactos; }
 
