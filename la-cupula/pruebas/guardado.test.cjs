@@ -22,7 +22,7 @@ function cliente() {
     rtdbEscuchar: (p, cb) => { const o = { p, cb }; oyentes.push(o); cb(JSON.parse(JSON.stringify(getPath(p) ?? null))); return () => {} },
     loadOrSeed: async (_k, seed) => seed(),
   }
-  const fn = new Function(...Object.keys(env), capa + '\nreturn { escribirLista, escribirObjeto, cargarLista, cargarObjeto, escucharLista, escucharObjeto };')
+  const fn = new Function(...Object.keys(env), capa + '\nreturn { escribirLista, escribirObjeto, cargarLista, cargarObjeto, escucharLista, escucharObjeto, conservarFaltantes, borrarDeVerdad, escucharLapidas, cargarLapidas };')
   return fn(...Object.values(env))
 }
 const assert = require('assert')
@@ -68,5 +68,43 @@ const assert = require('assert')
   await Promise.all([A.escribirObjeto('asistencia', asA, { ...asA, '2026-12-07': { paris2: true } }), B.escribirObjeto('asistencia', asB, { ...asB, '2026-12-08': { marcus3: true } })])
   assert.deepStrictEqual(Object.keys(asA).sort(), ['2026-12-06', '2026-12-07', '2026-12-08'])
   console.log('OK 5: asistencia por día')
+  // 6) Sección 7: con dos pantallas abiertas, deshacer en una. Los contactos NO deben volver, aunque la
+  //    otra pantalla tenga una copia vieja y guarde encima (cambia un intento, importa otro, etc.).
+  {
+    const C = cliente(), D = cliente()
+    let c = await C.cargarLista('candidatos', () => []), d = await D.cargarLista('candidatos', () => [])
+    await C.cargarLapidas('candidatos'); await D.cargarLapidas('candidatos')
+    C.escucharLista('candidatos', (l) => (c = l)); D.escucharLista('candidatos', (l) => (d = l))
+    C.escucharLapidas('candidatos', () => {}); D.escucharLapidas('candidatos', () => {})
+    const importados = Array.from({ length: 65 }, (_, i) => ({ id: `imp_${i}`, nombre: `P${i}`, loteId: 9 }))
+    await C.escribirLista('candidatos', c, [...importados, ...c])
+    assert.strictEqual(d.filter((x) => x.loteId === 9).length, 65)
+    const copiaViejaD = d // la otra pantalla se queda con esta copia
+    await C.borrarDeVerdad('candidatos', importados.map((x) => x.id), 'pendiente')
+    assert.strictEqual(c.filter((x) => x.loteId === 9).length, 0)
+    assert.strictEqual(d.filter((x) => x.loteId === 9).length, 0)
+    // La pantalla D guarda con su copia vieja (como hace la app: conservarFaltantes + escribirLista).
+    const editada = copiaViejaD.map((x) => (x.id === 'imp_3' ? { ...x, intento1: true } : x))
+    await D.escribirLista('candidatos', copiaViejaD, D.conservarFaltantes(copiaViejaD, editada))
+    await D.escribirLista('candidatos', d, D.conservarFaltantes(d, [{ id: 'nuevo1', nombre: 'Nuevo' }, ...copiaViejaD]))
+    await new Promise((r) => setTimeout(r, 30))
+    assert.strictEqual(c.filter((x) => x.loteId === 9).length, 0, 'no volvieron en C')
+    assert.strictEqual(d.filter((x) => x.loteId === 9).length, 0, 'no volvieron en D')
+    assert.ok(c.some((x) => x.id === 'nuevo1'), 'lo nuevo de D sí se guarda')
+    assert.ok(!Object.keys(db.candidatos_t2_reg).some((k) => k.startsWith('imp_')), 'tampoco en la base')
+
+    // Peor caso: una pantalla E que todavía NO recibió las lápidas escribe su copia vieja. Las demás
+    // pantallas lo ven y lo quitan solas.
+    const E = cliente()
+    let e = await E.cargarLista('candidatos', () => [])
+    const fantasma = { id: 'imp_7', nombre: 'P7', loteId: 9, intento2: true }
+    await E.escribirLista('candidatos', e, [fantasma, ...e])
+    await new Promise((r) => setTimeout(r, 30))
+    assert.ok(!c.some((x) => x.id === 'imp_7'))
+    assert.ok(!Object.keys(db.candidatos_t2_reg).includes('imp_7'), 'la base quedó limpia')
+    assert.strictEqual(Object.keys(db.candidatos_t2_borrados).length, 65)
+    assert.strictEqual(db.candidatos_t2_borrados.imp_0.hoja, 'pendiente')
+    console.log('OK 6: deshacer con dos pantallas abiertas: los contactos no vuelven')
+  }
   console.log('TODO OK')
 })().catch((e) => { console.error('FALLO', e.message); process.exit(1) })
