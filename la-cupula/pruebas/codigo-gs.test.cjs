@@ -1,36 +1,32 @@
-// Prueba del script de Google Sheets (google-sheets/Codigo.gs) con una hoja de mentira.
+// Prueba del script de Google Sheets (google-sheets/Codigo.gs) con un libro de mentira:
+// pestaña Alejandro + una pestaña por agente, columnas A Fecha · B n · C Reclutador · ... · I Informacion · J+ notas.
 const fs = require('fs')
 const path = require('path')
 const assert = require('assert')
 const fuente = fs.readFileSync(path.join(__dirname, '..', 'google-sheets', 'Codigo.gs'), 'utf8')
 
-function crearHoja() {
-  const celdas = [[' n     ', 'Reclutador', 'Nombre', 'Edad', 'Idioma', 'Cuidad', 'Numero telefono', 'Informacion']]
+const TITULOS = ['Fecha de leads', 'n', 'Reclutador', 'Nombre', 'Edad', 'Idioma', 'Cuidad', 'Numero telefono', 'Informacion', 'Seguimiento', 'Próximo paso', 'Última actualización']
+function crearHoja(nombre) {
+  const celdas = [TITULOS.slice()]
   const hoja = {
-    celdas, validacion: null,
-    filasMax: 4, colsMax: 8,
+    celdas, filasMax: 4,
+    getName: () => nombre,
     getMaxRows: () => hoja.filasMax,
-    getMaxColumns: () => hoja.colsMax,
     insertRowsAfter: (_, n) => { hoja.filasMax += n },
-    insertColumnsAfter: (_, n) => { hoja.colsMax += n },
     getLastRow: () => celdas.length,
-    getLastColumn: () => Math.max(...celdas.map((r) => r.length)),
+    deleteRow: (fila) => { celdas.splice(fila - 1, 1) },
     getRange: (fila, col, nf, nc) => ({
       getValues: () => celdas.slice(fila - 1, fila - 1 + (nf || 1)).map((r) => { const x = r.slice(col - 1, col - 1 + (nc || 1)); while (x.length < (nc || 1)) x.push(''); return x }),
-      // Escribe solo las columnas pedidas (no borra las demás de la fila).
       setValues: (vals) => { vals.forEach((v, i) => { const r = celdas[fila - 1 + i] || (celdas[fila - 1 + i] = []); while (r.length < col - 1) r.push(''); v.forEach((x, j) => { r[col - 1 + j] = x }) }) },
-      setValue: (v) => { const r = celdas[fila - 1]; while (r.length < col - 1) r.push(''); r[col - 1] = v },
       setNumberFormat: () => {},
-      setDataValidation: (regla) => { hoja.validacion = { fila, col, nf, nc, regla } },
     }),
   }
   return hoja
 }
-const hoja = crearHoja()
-const SpreadsheetApp = {
-  getActiveSpreadsheet: () => ({ getSheetByName: (n) => (n === 'Alejandro' ? hoja : null) }),
-  newDataValidation: () => { const r = {}; const b = { requireValueInList: (l, d) => { r.lista = l; return b }, setAllowInvalid: (a) => { r.permitir = a; return b }, build: () => r }; return b },
-}
+const libro = {}
+;['Alejandro', 'Vinicius', 'Emiliana', 'Dickson', 'Lucas', 'Gregorio', 'Manuela'].forEach((n) => { libro[n] = crearHoja(n) })
+const A = libro.Alejandro
+const SpreadsheetApp = { getActiveSpreadsheet: () => ({ getSheetByName: (n) => libro[n] || null }) }
 let bloqueado = 0
 const LockService = { getScriptLock: () => ({ waitLock: () => { bloqueado++ }, releaseLock: () => { bloqueado-- } }) }
 const ContentService = { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ t, setMimeType() { return JSON.parse(t) } }) }
@@ -39,86 +35,74 @@ const CacheService = { getScriptCache: () => ({
   getAll: (claves) => { const r = {}; claves.forEach((c) => { if (c in cache) r[c] = cache[c] }); return r },
   putAll: (valores, seg) => { assert.ok(seg > 0 && seg <= 21600); Object.assign(cache, valores) },
 }) }
-const Utilities = { formatDate: () => '2026-12-15' }
+const Utilities = { formatDate: () => '2026-12-17' }
 const G = new Function('SpreadsheetApp', 'LockService', 'ContentService', 'CacheService', 'Utilities', fuente + '\nreturn { doPost, doGet };')(SpreadsheetApp, LockService, ContentService, CacheService, Utilities)
-const post = (filas) => G.doPost({ postData: { contents: JSON.stringify({ filas }) } })
+const post = (cuerpo) => G.doPost({ postData: { contents: JSON.stringify(cuerpo) } })
+const resumen = (h) => h.celdas.slice(1).map((f) => [f[1], f[2], f[3]])
 
-// 1) Agrega en orden, n desde 1, Reclutador exacto del desplegable.
-let r = post([
-  { id: 'a', reclutador: 'Vini', nombre: 'Ana', edad: '25', idioma: 'Español', ciudad: 'Cali', telefono: '+57 300 111 2233', informacion: '' },
+// 1) Agrega en el orden en que llega (la rueda), n desde 1, en Alejandro y en la pestaña de cada agente.
+let r = post({ filas: [
+  { id: 'a', reclutador: 'Vini', nombre: 'Ana', telefono: '+573001112233' },
   { id: 'b', reclutador: 'Emiliana', nombre: 'Beto', telefono: '+573002223344' },
-  { id: 'c', reclutador: 'dickson', nombre: 'Caro', telefono: '+573003334455' },
-  { id: 'd', reclutador: 'Lucas', nombre: 'Dani', telefono: '+573004445566' },
-])
+  { id: 'c', reclutador: 'Vini', nombre: 'Caro', telefono: '+573003334455' },
+] })
 assert.strictEqual(r.ok, true)
-assert.strictEqual(r.agregados, 4)
-assert.deepStrictEqual(hoja.celdas.slice(1).map((f) => [f[0], f[1], f[2]]), [[1, 'Vinicius', 'Ana'], [2, 'Emiliana', 'Beto'], [3, 'Dickson', 'Caro'], [4, 'Lucas', 'Dani']])
-assert.deepStrictEqual(hoja.validacion.regla.lista, ['Vinicius', 'Emiliana', 'Dickson', 'Lucas', 'Gregorio', 'Manuela'])
-assert.strictEqual(hoja.validacion.regla.permitir, false)
-assert.strictEqual(hoja.validacion.col, 2)
+assert.deepStrictEqual(resumen(A), [[1, 'Vinicius', 'Ana'], [2, 'Emiliana', 'Beto'], [3, 'Vinicius', 'Caro']])
+assert.deepStrictEqual(resumen(libro.Vinicius), [[1, 'Vinicius', 'Ana'], [3, 'Vinicius', 'Caro']])
+assert.deepStrictEqual(resumen(libro.Emiliana), [[2, 'Emiliana', 'Beto']])
+assert.deepStrictEqual(r.numeros, { a: 1, b: 2, c: 3 })
+assert.strictEqual(A.celdas[1][0], '2026-12-17')
 assert.strictEqual(bloqueado, 0)
-console.log('OK 1: filas en orden, n desde 1 y nombres exactos del desplegable')
+console.log('OK 1: en orden de llegada, en Alejandro y en la pestaña de cada agente')
 
-// 2) Siguiente envío sigue en 5; un reintento del MISMO envío (id 'a') no se repite; agente desconocido queda por revisar.
-r = post([
-  { id: 'a', reclutador: 'Vini', nombre: 'Ana', telefono: '573001112233' },
-  { id: 'e', reclutador: 'Alejo', nombre: 'Eva', telefono: '+573005556677' },
-])
-assert.deepStrictEqual(r.repetidos, ['a'])
-assert.deepStrictEqual(r.recibidos, ['a', 'e'])
-assert.strictEqual(r.ultimoN, 5)
-const eva = hoja.celdas[5]
-assert.strictEqual(eva[0], 5)
-assert.strictEqual(eva[1], '')
-assert.ok(/Reclutador por revisar: Alejo/.test(eva[7]))
-assert.ok(hoja.filasMax >= hoja.celdas.length)
-console.log('OK 2: sigue contando, no repite un reintento y marca lo dudoso')
-
-// 3) Gregorio (nuevo, 2026-12-11) entra con su nombre exacto y sigue la numeración.
-r = post([{ id: 'g', reclutador: 'gregorio', nombre: 'Gabo', telefono: '+573006667788' }])
-assert.strictEqual(r.agregados, 1)
-assert.deepStrictEqual([hoja.celdas[6][0], hoja.celdas[6][1], hoja.celdas[6][2]], [6, 'Gregorio', 'Gabo'])
-console.log('OK 3: Gregorio queda en el desplegable y con su nombre exacto')
-
-// 4) Manuela (nueva, 2026-12-11) entra con su nombre exacto, después de Gregorio.
-r = post([{ id: 'm', reclutador: 'manuela', nombre: 'Mari', telefono: '+573007778899' }])
-assert.strictEqual(r.agregados, 1)
-assert.deepStrictEqual([hoja.celdas[7][0], hoja.celdas[7][1], hoja.celdas[7][2]], [7, 'Manuela', 'Mari'])
-console.log('OK 4: Manuela queda en el desplegable y con su nombre exacto')
-
-// 5) Daniel, 2026-12-15 (caso Karely): el mismo contacto que llega otra vez al CRM (id nuevo, mismo
-// teléfono, mismo agente) SÍ se agrega otra vez. 2 o 3 llegadas = 2 o 3 filas.
-r = post([{ id: 'b2', reclutador: 'Emiliana', nombre: 'Beto', telefono: '+573002223344' }])
-assert.strictEqual(r.agregados, 1)
-assert.deepStrictEqual(r.repetidos, [])
-r = post([
-  { id: 'b3', reclutador: 'Emiliana', nombre: 'Beto', telefono: '+57 300 222 3344' },
+// 2) Repetidos de verdad (mismo teléfono y nombre, id nuevo) SIEMPRE entran.
+r = post({ filas: [
   { id: 'a2', reclutador: 'Lucas', nombre: 'Ana', telefono: '+573001112233' },
-])
+  { id: 'a3', reclutador: 'Lucas', nombre: 'Ana', telefono: '573001112233' },
+] })
 assert.strictEqual(r.agregados, 2)
-const betos = hoja.celdas.filter((f) => String(f[6]).replace(/\D/g, '').endsWith('3002223344'))
-assert.strictEqual(betos.length, 3)
-assert.deepStrictEqual(hoja.celdas.slice(-3).map((f) => [f[0], f[1], f[2]]), [[8, 'Emiliana', 'Beto'], [9, 'Emiliana', 'Beto'], [10, 'Lucas', 'Ana']])
-console.log('OK 5: un contacto que llega 2 o 3 veces queda 2 o 3 veces en la hoja')
+assert.deepStrictEqual(r.repetidos, [])
+assert.strictEqual(A.celdas.filter((f) => String(f[7]).replace(/\D/g, '').endsWith('3001112233')).length, 3)
+assert.strictEqual(libro.Lucas.celdas.length - 1, 2)
+console.log('OK 2: un contacto repetido entra cada vez que llega')
 
-// 6) Pero si el CRM reintenta esos mismos envíos (mismos ids), no se duplican.
-r = post([{ id: 'b2', reclutador: 'Emiliana', nombre: 'Beto', telefono: '+573002223344' }, { id: 'b3', reclutador: 'Emiliana', nombre: 'Beto', telefono: '+573002223344' }])
+// 3) Un reintento del MISMO envío (mismos ids) no duplica, y devuelve su n.
+r = post({ filas: [{ id: 'a2', reclutador: 'Lucas', nombre: 'Ana', telefono: '+573001112233' }] })
 assert.strictEqual(r.agregados, 0)
-assert.deepStrictEqual(r.repetidos, ['b2', 'b3'])
-assert.deepStrictEqual(r.recibidos, ['b2', 'b3'])
-// Y el mismo id dos veces dentro de un mismo envío entra una sola vez.
-r = post([{ id: 'z', reclutador: 'Dickson', nombre: 'Zoe', telefono: '+573009990000' }, { id: 'z', reclutador: 'Dickson', nombre: 'Zoe', telefono: '+573009990000' }])
-assert.strictEqual(r.agregados, 1)
-assert.deepStrictEqual(r.repetidos, ['z'])
-console.log('OK 6: reintentar el mismo envío sigue siendo seguro')
+assert.deepStrictEqual(r.repetidos, ['a2'])
+assert.deepStrictEqual(r.numeros, { a2: 4 })
+console.log('OK 3: reintentar el mismo envío es seguro')
 
-// 7) La columna "Fecha de envío" se crea una vez y cada fila nueva lleva la fecha.
-const titulos = hoja.celdas[0]
-const colFecha = titulos.indexOf('Fecha de envío')
-assert.ok(colFecha >= 8)
-assert.strictEqual(titulos.filter((t) => t === 'Fecha de envío').length, 1)
-assert.ok(hoja.celdas.slice(1).every((f) => f[colFecha] === '2026-12-15'))
-console.log('OK 7: fecha de envío en cada fila')
+// 4) Las notas (J en adelante) de otras filas no se tocan; agente desconocido queda por revisar.
+A.celdas[1][9] = 'nota de Ana'
+libro.Vinicius.celdas[1][9] = 'nota de Ana en Vini'
+r = post({ filas: [{ id: 'x', reclutador: 'Alejo', nombre: 'Eva', telefono: '+573005556677' }] })
+assert.ok(/Reclutador por revisar: Alejo/.test(A.celdas[6][8]))
+assert.strictEqual(A.celdas[1][9], 'nota de Ana')
+console.log('OK 4: no toca notas y marca lo dudoso')
 
-assert.strictEqual(G.doGet().ok, true)
+// 5) Deshacer: borra por n (y teléfono) en Alejandro y en las pestañas de agente; lo demás queda igual.
+r = post({ accion: 'borrar', filas: [{ n: 3, telefono: '+573003334455' }, { n: 5, telefono: '+573001112233' }, { n: 6, telefono: '' }] })
+assert.strictEqual(r.ok, true)
+assert.deepStrictEqual(r.borrados.sort(), [3, 5, 6])
+assert.deepStrictEqual(resumen(A), [[1, 'Vinicius', 'Ana'], [2, 'Emiliana', 'Beto'], [4, 'Lucas', 'Ana']])
+assert.deepStrictEqual(resumen(libro.Vinicius), [[1, 'Vinicius', 'Ana']])
+assert.deepStrictEqual(resumen(libro.Lucas), [[4, 'Lucas', 'Ana']])
+assert.strictEqual(libro.Vinicius.celdas[1][9], 'nota de Ana en Vini')
+console.log('OK 5: deshacer borra solo esas filas en todas las pestañas')
+
+// 6) Si el teléfono no coincide con el de esa fila, no se borra.
+r = post({ accion: 'borrar', filas: [{ n: 1, telefono: '+573009999999' }] })
+assert.deepStrictEqual(r.borrados, [])
+assert.strictEqual(A.celdas.length, 4)
+console.log('OK 6: no borra si el teléfono no coincide')
+
+// 7) Después de deshacer, la numeración sigue desde el último n que quedó (como antes de importar).
+r = post({ filas: [{ id: 'm', reclutador: 'Manuela', nombre: 'Mari', telefono: '+573007778899' }] })
+assert.deepStrictEqual(resumen(A).slice(-1), [[5, 'Manuela', 'Mari']])
+assert.deepStrictEqual(resumen(libro.Manuela), [[5, 'Manuela', 'Mari']])
+console.log('OK 7: después de deshacer sigue contando desde lo que quedó')
+
+assert.strictEqual(G.doGet().sabeBorrar, true)
+assert.strictEqual(bloqueado, 0)
 console.log('TODO OK')

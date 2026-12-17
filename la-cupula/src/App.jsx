@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { initializeApp } from "firebase/app";
 import { getDatabase, ref as rtdbRef, onValue as rtdbOnValue, set as rtdbSet, onDisconnect as rtdbOnDisconnect, update as rtdbUpdate, get as rtdbGet } from "firebase/database";
 import { io } from "socket.io-client";
@@ -1824,10 +1824,8 @@ function numeracionDelDia(candidatos, dia, nombreDeAgente = () => "") {
 function numerosParaImportacion(candidatos, borradores, loteId, nombreDeAgente = () => "") {
   const previa = numeracionDelDia(candidatos, fechaLocal(loteId), nombreDeAgente);
   const tandaDia = previa.ultimaTanda + 1;
-  const orden = ordenarParaSheets((borradores || []).map((b, i) => ({ id: i, loteId, agenteId: b.agenteId })), nombreDeAgente);
-  const res = [];
-  orden.forEach((x, k) => { res[x.id] = { numeroDia: previa.ultimoNumero + k + 1, tandaDia }; });
-  return res;
+  // En el orden de la rueda (el orden de los borradores), igual que llegan a la hoja.
+  return (borradores || []).map((b, k) => ({ numeroDia: previa.ultimoNumero + k + 1, tandaDia }));
 }
 // ===== Fin numeración del día =====
 
@@ -2221,7 +2219,7 @@ function TraficoView({ user, candidatos, onUpdate, esLider, usuarios, onUpdateUs
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
           <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: COLORS.textMuted, maxWidth: 520, lineHeight: 1.5 }}>
             <div style={{ color: COLORS.white, fontWeight: 700, marginBottom: 2 }}>📋 {tr("Copiar para Google Sheets")} — {new Date(fechaSeleccionada + "T12:00:00").toLocaleDateString(localeFechas(), { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" })}</div>
-            <div>{tr("Solo copia lo que llegó ESTE día (nada de días anteriores). Orden: de la tanda más vieja a la más nueva y, dentro de cada tanda, por agente.")}</div>
+            <div>{tr("Solo copia lo que llegó ESTE día (nada de días anteriores). Orden: de la tanda más vieja a la más nueva y, dentro de cada tanda, en el orden de la rueda, como llegó.")}</div>
             <div>{tr("Columnas: Nombre · Edad · Idioma · Ciudad · Número de teléfono · Información. Tráfico no cambia, solo se copia.")}</div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -2434,19 +2432,16 @@ function celdasParaSheets(c, hoy = new Date()) {
   return [nombreOk ? c.nombre : "", edadParaSheets(c, d, hoy), c.idiomas, ciudadParaSheets(c, d), telOk ? c.telefono : "", info].map(celdaSheets);
 }
 function filaParaSheets(c, hoy = new Date()) { return celdasParaSheets(c, hoy).join("\t"); }
-// Orden al copiar: primero la tanda más vieja del día y al final la más nueva (así, pegando abajo en
-// la hoja, todo queda en orden de llegada). Dentro de cada tanda, en bloques por agente en el orden
-// del reparto (Vini, Emiliana, Dickson, Lucas, Gregorio, Manuela; otros después, A→Z), y dentro de cada agente en el
-// mismo orden en que llegaron. No cambia la lista original.
+// Orden al copiar y al mandar a la hoja: el tráfico tal como llegó ese día. Primero la tanda más vieja
+// y al final la más nueva; dentro de cada tanda, en el orden de la rueda del reparto (Vini, Emiliana,
+// Dickson... uno por uno), que es el orden en que se importaron (numeroDia, y si no hay, el orden de
+// la lista). Sin agrupar por agente. No cambia la lista original.
 function ordenarParaSheets(candidatos, nombreDeAgente = () => "") {
   return (candidatos || []).map((c, i) => ({ c, i })).sort((a, b) => {
     const la = Number(a.c.loteId) || 0, lb = Number(b.c.loteId) || 0;
     if (la !== lb) return la - lb;
-    const na = String(nombreDeAgente(a.c.agenteId) || a.c.agenteId || ""), nb = String(nombreDeAgente(b.c.agenteId) || b.c.agenteId || "");
-    const pos = posicionReparto(na) - posicionReparto(nb);
-    if (pos) return pos;
-    const comp = na.localeCompare(nb, "es", { sensitivity: "base" });
-    if (comp) return comp;
+    const na = Number(a.c.numeroDia), nb = Number(b.c.numeroDia);
+    if (na > 0 && nb > 0 && na !== nb) return na - nb;
     return a.i - b.i;
   }).map((x) => x.c);
 }
@@ -2712,7 +2707,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
     onUpdateCandidatos([...nuevos, ...candidatos]);
     const { nuevoPuntero } = calcularSiguientesAsignaciones(borradores.length, puntero, asistenciaHoy, ORDEN_ASIGNACION);
     onUpdatePuntero(nuevoPuntero);
-    onImportado(nuevos.map((n) => n.id));
+    onImportado(nuevos.map((n) => n.id), puntero);
     if (aSheets) setTimeout(() => { setAvisoSheets(null); onEnviarASheets(); }, 0);
     setBorradores(null);
     setOmitidos([]);
@@ -2759,7 +2754,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
           <CornerFrame color={COLORS.neonRed} size={12} thickness={2} />
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
             <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted }}>
-              {tr("Última importación: {n} contacto(s), hace un momento.", { n: ultimaImportacion.ids.length })}
+              {tr("Última importación: {n} contacto(s). Deshacer la borra de la app y de la hoja y devuelve el turno como estaba antes.", { n: ultimaImportacion.ids.length })}
             </div>
             <NeonButton small onClick={onDeshacerImportacion}>{tr("Deshacer última importación")}</NeonButton>
           </div>
@@ -9726,7 +9721,11 @@ export default function LaCupula() {
   const [asistencia, setAsistencia] = useState(null);
   // Cambios del líder a la tabla de bonos (solo lo editado; lo demás sale de TABULADOR_BONOS_BASE).
   const [bonos, setBonos] = useState({});
-  const [ultimaImportacion, setUltimaImportacion] = useState(null);
+  // Historial de importaciones (lo más nuevo al final). Se guarda en la base para que
+  // "Deshacer" funcione como Ctrl+Z aunque se recargue la página, una importación a la vez.
+  const [historialImport, setHistorialImport] = useState([]);
+  const ultimaImportacion = historialImport.length > 0 ? historialImport[historialImport.length - 1] : null;
+  const guardarHistorialImport = useCallback((next) => { setHistorialImport(next); saveData(k("importaciones_hist"), next); }, []);
   const [session, setSession] = useState(null);
   // Idioma de la pantalla de inicio de sesión: el último que se usó en este dispositivo.
   const [idiomaDispositivo, setIdiomaDispositivo] = useState(() => {
@@ -9824,6 +9823,7 @@ export default function LaCupula() {
       usersRef.current = u; candidatosRef.current = c; tareasRef.current = t;
       mensajesRef.current = m; archivoRef.current = ma; asistenciaRef.current = asis;
       setUsers(u); setCandidatos(c); setTareas(t); setMensajes(m); setMensajesArchivo(ma); setChatConfig(cfg); setPuntero(p); setAsistencia(asis); setLoading(false);
+      fetchData(k("importaciones_hist")).then((h) => { if (Array.isArray(h)) setHistorialImport(h); }).catch(() => {});
 
       // Restaura la sesión guardada (si no ha expirado) para no tener que loguearse
       // otra vez cada vez que se recarga la página o se reabre la app.
@@ -9912,14 +9912,22 @@ export default function LaCupula() {
     const lista = conservarFaltantes(candidatosRef.current, next, borrar);
     escribirLista("candidatos", candidatosRef.current, lista); candidatosRef.current = lista; setCandidatos(lista);
   }, []);
-  // Contactos que la hoja de Google Sheets ya recibió: se quita la marca de pendiente.
-  const marcarEnSheets = useCallback((ids) => {
+  // Contactos que la hoja de Google Sheets ya recibió: se quita la marca de pendiente y se guarda el
+  // "n" de su fila (y el teléfono que se escribió), para que "Deshacer importación" pueda borrar
+  // esa misma fila de la hoja.
+  const marcarEnSheets = useCallback((ids, numeros, filas) => {
     const listos = new Set(ids || []);
-    const next = (candidatosRef.current || []).map((c) => (listos.has(c.id) && c.sheetsPendiente ? { ...c, sheetsPendiente: false, sheetsEnviado: Date.now() } : c));
+    const telDe = {};
+    (filas || []).forEach((f) => { telDe[f.id] = f.telefono || ""; });
+    const next = (candidatosRef.current || []).map((c) => {
+      if (!listos.has(c.id) || !c.sheetsPendiente) return c;
+      const n = numeros && Number(numeros[c.id]);
+      return { ...c, sheetsPendiente: false, sheetsEnviado: Date.now(), ...(n > 0 ? { sheetsN: n, sheetsTel: telDe[c.id] || "" } : {}) };
+    });
     updateCandidatos(next);
   }, [updateCandidatos]);
-  // Envío automático a Google Sheets: manda TODO lo marcado como pendiente (en orden de tanda y en
-  // bloques Vini → Emiliana → Dickson → Lucas → Gregorio → Manuela). Lo llama Importar al confirmar y, además, el CRM del
+  // Envío automático a Google Sheets: manda TODO lo marcado como pendiente (en orden de tanda y, dentro
+  // de cada tanda, en el orden de la rueda, como llegó). Lo llama Importar al confirmar y, además, el CRM del
   // líder lo intenta solo cada 15 s (y cada minuto si la hoja falló), así nadie tiene que apretar nada.
   // Nunca hay dos envíos a la vez, y la hoja no repite el mismo envío (mismo id), así que reintentar es
   // seguro. Un contacto que llega otra vez (id nuevo) sí se agrega otra vez a la hoja.
@@ -9940,7 +9948,7 @@ export default function LaCupula() {
       const resp = await fetch(url, { method: "POST", body: JSON.stringify({ filas }) });
       const datos = await resp.json();
       if (!datos || !datos.ok) throw new Error((datos && datos.error) || "sin respuesta");
-      marcarEnSheets(datos.recibidos || filas.map((f) => f.id));
+      marcarEnSheets(datos.recibidos || filas.map((f) => f.id), datos.numeros || null, filas);
       setEstadoSheets({ ok: true, texto: tr("Google Sheets: {n} agregados, {r} ya estaban (último n.º {u}).", { n: datos.agregados || 0, r: (datos.repetidos || []).length, u: datos.ultimoN || "?" }) });
       return { ok: true };
     } catch (e) {
@@ -9964,6 +9972,54 @@ export default function LaCupula() {
     return () => clearInterval(id);
   }, [esLiderSesion, enviarPendientesASheets]);
   const updatePuntero = useCallback((next) => { setPuntero(next); saveData(k("puntero"), next); }, []);
+  // ===== Deshacer importación (como Ctrl+Z) =====
+  // Qué se deshace: la última importación guardada en el historial. Si no hay historial (tandas
+  // importadas antes de esta versión), la última tanda del día, y el turno vuelve al agente que
+  // recibió el primer contacto de esa tanda (así estaba el reparto justo antes de importarla).
+  const objetivoDeshacer = useMemo(() => {
+    if (ultimaImportacion && ultimaImportacion.ids && ultimaImportacion.ids.length) return { ...ultimaImportacion, desdeHistorial: true };
+    const hoy = todayStr();
+    const deHoy = (candidatos || []).filter((c) => c && c.loteId && !c.agregadoManual && diaDeContacto(c) === hoy);
+    if (deHoy.length === 0) return null;
+    const lote = Math.max(...deHoy.map((c) => Number(c.loteId) || 0));
+    const delLote = deHoy.filter((c) => Number(c.loteId) === lote);
+    // El primero de la rueda es el del índice 0 en el id ("c<hora>_0").
+    const indice = (c) => { const m = String(c.id).match(/_(\d+)$/); return m ? Number(m[1]) : 0; };
+    const primero = [...delLote].sort((a, b) => indice(a) - indice(b))[0];
+    const pos = ordenAsignacion((usersRef.current || []).filter((u) => !u.desactivado)).indexOf(primero && primero.agenteId);
+    return { ids: delLote.map((c) => c.id), punteroAntes: pos >= 0 ? pos : null, loteId: lote, desdeHistorial: false };
+  }, [ultimaImportacion, candidatos]);
+  const deshacerImportacion = useCallback(async () => {
+    const obj = objetivoDeshacer;
+    if (!obj) return;
+    // Si justo se está mandando algo a la hoja, se espera a que termine (máx. 20 s).
+    for (let i = 0; i < 40 && enviandoSheetsRef.current; i++) await new Promise((r) => setTimeout(r, 500));
+    if (enviandoSheetsRef.current) { setEstadoSheets({ ok: false, texto: tr("Se está mandando algo a Google Sheets. Espera unos segundos y vuelve a deshacer.") }); return; }
+    enviandoSheetsRef.current = true; // nadie manda a la hoja mientras se deshace
+    try {
+      const ids = new Set(obj.ids);
+      const lista = candidatosRef.current || [];
+      const enHoja = lista.filter((c) => ids.has(c.id) && !c.sheetsPendiente && Number(c.sheetsN) > 0);
+      const sinNumero = lista.filter((c) => ids.has(c.id) && !c.sheetsPendiente && !(Number(c.sheetsN) > 0)).length;
+      if (enHoja.length) {
+        const cfg = await fetchData(k("sheets_config"));
+        const url = cfg && cfg.url;
+        if (!url) throw new Error(tr("no hay enlace de Google Sheets"));
+        const resp = await fetch(url, { method: "POST", body: JSON.stringify({ accion: "borrar", filas: enHoja.map((c) => ({ n: Number(c.sheetsN), telefono: c.sheetsTel || "" })) }) });
+        const datos = await resp.json();
+        // Un script viejo no sabe borrar: no se deshace nada para que la app y la hoja no queden distintas.
+        if (!datos || !datos.ok || !Array.isArray(datos.borrados)) throw new Error((datos && datos.error) || tr("el script de la hoja no sabe borrar todavía: pega el Codigo.gs nuevo y publica una nueva versión"));
+      }
+      updateCandidatos(lista.filter((c) => !ids.has(c.id)), obj.ids); // borrar de verdad, no solo esconder
+      if (obj.punteroAntes !== undefined && obj.punteroAntes !== null) updatePuntero(obj.punteroAntes);
+      if (obj.desdeHistorial) guardarHistorialImport(historialImport.slice(0, -1));
+      setEstadoSheets({ ok: true, texto: tr("Importación deshecha: {n} contacto(s) fuera de la app y {h} fila(s) borradas de la hoja.", { n: obj.ids.length, h: enHoja.length }) + (sinNumero ? " " + tr("{s} ya estaban en la hoja desde antes de esta versión: esas filas no se tocaron.", { s: sinNumero }) : "") });
+    } catch (e) {
+      setEstadoSheets({ ok: false, texto: tr("No se deshizo nada ({error}).", { error: String((e && e.message) || e) }) });
+    } finally {
+      enviandoSheetsRef.current = false;
+    }
+  }, [objetivoDeshacer, historialImport, updateCandidatos, updatePuntero, guardarHistorialImport]);
   const updateTareas = useCallback((next) => {
     escribirLista("tareas", tareasRef.current, next); tareasRef.current = next; setTareas(next);
   }, []);
@@ -10097,14 +10153,14 @@ export default function LaCupula() {
           <ImportarContactosView
             candidatos={candidatos} onUpdateCandidatos={updateCandidatos} puntero={puntero} onUpdatePuntero={updatePuntero}
             usuarios={usuariosActivos} asistenciaHoy={asistencia[todayStr()] || null}
-            ultimaImportacion={ultimaImportacion}
-            onImportado={(ids) => setUltimaImportacion({ ids, ts: Date.now() })}
+            ultimaImportacion={objetivoDeshacer}
+            onImportado={(ids, punteroAntes) => guardarHistorialImport([...historialImport, { ids, punteroAntes, ts: Date.now() }].slice(-15))}
             onEnviarASheets={enviarPendientesASheets}
             estadoSheets={estadoSheets}
             onDeshacerImportacion={() => {
-              if (!ultimaImportacion) return;
-              updateCandidatos(candidatos.filter((c) => !ultimaImportacion.ids.includes(c.id)));
-              setUltimaImportacion(null);
+              if (!objetivoDeshacer) return;
+              if (!window.confirm(tr("¿Deshacer la última importación? Se borran sus {n} contacto(s) de la app y sus filas de la hoja (Alejandro y la pestaña de cada agente), y el turno vuelve a como estaba antes.", { n: objetivoDeshacer.ids.length }))) return;
+              deshacerImportacion();
             }}
           />
         )}

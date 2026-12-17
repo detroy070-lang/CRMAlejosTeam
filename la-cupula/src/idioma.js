@@ -226,7 +226,7 @@ export const TEXTOS_PT = {
   "Copiar esta tanda": "Copiar este lote",
   "Copiar todo el día ({n})": "Copiar o dia todo ({n})",
   "Copiar solo la última tanda ({hora} · {n})": "Copiar só o último lote ({hora} · {n})",
-  "Solo copia lo que llegó ESTE día (nada de días anteriores). Orden: de la tanda más vieja a la más nueva y, dentro de cada tanda, por agente.": "Só copia o que chegou NESTE dia (nada de dias anteriores). Ordem: do lote mais antigo ao mais novo e, dentro de cada lote, por agente.",
+  "Solo copia lo que llegó ESTE día (nada de días anteriores). Orden: de la tanda más vieja a la más nueva y, dentro de cada tanda, en el orden de la rueda, como llegó.": "Só copia o que chegou NESTE dia (nada de dias anteriores). Ordem: do lote mais antigo ao mais novo e, dentro de cada lote, na ordem da roda, como chegou.",
   "Columnas: Nombre · Edad · Idioma · Ciudad · Número de teléfono · Información. Tráfico no cambia, solo se copia.": "Colunas: Nome · Idade · Idioma · Cidade · Número de telefone · Informação. O Tráfego não muda, só é copiado.",
 
   // Importar
@@ -238,6 +238,14 @@ export const TEXTOS_PT = {
   "Tanda de las {hora}, {fecha}": "Lote das {hora}, {fecha}",
   "Última importación: {n} contacto(s), hace un momento.": "Última importação: {n} contato(s), há pouco.",
   "Deshacer última importación": "Desfazer última importação",
+  "Última importación: {n} contacto(s). Deshacer la borra de la app y de la hoja y devuelve el turno como estaba antes.": "Última importação: {n} contato(s). Desfazer apaga do app e da planilha e devolve a vez como estava antes.",
+  "Se está mandando algo a Google Sheets. Espera unos segundos y vuelve a deshacer.": "Está enviando algo para o Google Sheets. Espere alguns segundos e desfaça de novo.",
+  "no hay enlace de Google Sheets": "não há link do Google Sheets",
+  "el script de la hoja no sabe borrar todavía: pega el Codigo.gs nuevo y publica una nueva versión": "o script da planilha ainda não sabe apagar: cole o Codigo.gs novo e publique uma nova versão",
+  "Importación deshecha: {n} contacto(s) fuera de la app y {h} fila(s) borradas de la hoja.": "Importação desfeita: {n} contato(s) fora do app e {h} linha(s) apagadas da planilha.",
+  "{s} ya estaban en la hoja desde antes de esta versión: esas filas no se tocaron.": "{s} já estavam na planilha desde antes desta versão: essas linhas não foram tocadas.",
+  "No se deshizo nada ({error}).": "Nada foi desfeito ({error}).",
+  "¿Deshacer la última importación? Se borran sus {n} contacto(s) de la app y sus filas de la hoja (Alejandro y la pestaña de cada agente), y el turno vuelve a como estaba antes.": "Desfazer a última importação? Seus {n} contato(s) são apagados do app e suas linhas da planilha (Alejandro e a aba de cada agente), e a vez volta a como estava antes.",
   "PRESENTES HOY": "PRESENTES HOJE",
   "¿Reiniciar el orden de reparto? El siguiente turno vuelve a empezar en el primer agente. Esto NO borra candidatos ni nada más.": "Reiniciar a ordem de distribuição? A próxima vez volta para o primeiro agente. Isso NÃO apaga candidatos nem nada mais.",
   "Reiniciar orden de reparto": "Reiniciar ordem de distribuição",
