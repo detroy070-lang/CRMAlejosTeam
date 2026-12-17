@@ -6,7 +6,7 @@ const assert = require('assert')
 const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'App.jsx'), 'utf8')
 const tramo = (a, b) => app.slice(app.indexOf(a), app.indexOf(b))
 const codigo = tramo('// ===== Orden del reparto =====', '// ===== Fin orden del reparto =====') + tramo('// ===== Día de un contacto =====', '// ===== Fin numeración del día =====') +
-  tramo('// Orden al copiar: primero la tanda', 'function textoParaSheets')
+  tramo('// Orden al copiar y al mandar a la hoja', 'function textoParaSheets')
 const N = new Function(codigo + '\nreturn { numeracionDelDia, numerosParaImportacion, fechaLocal };')()
 const nombres = { a: 'Vini', b: 'Emiliana', c: 'Dickson' }
 const nombreDe = (id) => nombres[id] || ''
@@ -17,14 +17,12 @@ const lote2 = new Date(2026, 11, 10, 11, 30).getTime()
 const lote3 = new Date(2026, 11, 11, 8, 0).getTime()
 const dia = N.fechaLocal(lote1)
 
-// 1) Primera importación del día: 5 contactos → #1 a #5, en el mismo orden que Sheets
-// (bloques Vini → Emiliana → Dickson → Lucas).
+// 1) Primera importación del día: 5 contactos → #1 a #5, en el orden de la rueda (como llegan a la hoja).
 let candidatos = []
 const borr1 = ['a', 'b', 'c', 'a', 'b'].map((agenteId) => ({ agenteId }))
 const n1 = N.numerosParaImportacion(candidatos, borr1, lote1, nombreDe)
 assert.deepStrictEqual(n1.map((x) => x.tandaDia), [1, 1, 1, 1, 1])
-// Vini (a) → #1, #2, Emiliana (b) → #3, #4, Dickson (c) → #5
-assert.deepStrictEqual(n1.map((x) => x.numeroDia), [1, 3, 5, 2, 4])
+assert.deepStrictEqual(n1.map((x) => x.numeroDia), [1, 2, 3, 4, 5])
 candidatos = borr1.map((b, i) => ({ id: 'x' + i, agenteId: b.agenteId, loteId: lote1, ...n1[i] }))
 console.log('OK 1: primera tanda numerada #1–#5')
 

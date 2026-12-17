@@ -1,30 +1,50 @@
-// ===== CRM Alejo → Google Sheets (pegar en Extensiones → Apps Script de la hoja) =====
-// Cada vez que el líder importa contactos en el CRM, el CRM manda las filas aquí y este script
-// las agrega al final de la pestaña HOJA, en el orden que llegan (bloques Vinicius → Emiliana →
-// Dickson → Lucas → Gregorio → Manuela), con el número "n" que sigue contando y el Reclutador escrito EXACTO como en
-// el desplegable. Cada llegada al CRM es una fila nueva, aunque el teléfono ya esté en la pestaña (si el
-// mismo contacto llega 2 o 3 veces, sale 2 o 3 veces). Lo único que no se repite es el MISMO envío: si el
-// CRM reintenta un contacto que ya recibió (mismo id), no se vuelve a escribir, así que reenviar es seguro.
-// Cada fila nueva lleva también la "Fecha de envío" (día en Colombia en que llegó a la hoja, ej. 12/11/2026).
+// ===== CRM Alejo (la Cúpula) → Google Sheets =====
+// Pegar TODO este archivo en Extensiones → Apps Script de la hoja "Copia de trafico daria CRM ALEJO",
+// reemplazando el código anterior, y publicar con Implementar → Gestionar implementaciones →
+// (lápiz) → Versión: Nueva versión → Implementar. El enlace /exec no cambia.
+//
+// Qué hace:
+// 1) AGREGAR: cada vez que el líder importa contactos en la Cúpula, la Cúpula manda las filas aquí y
+//    este script las agrega al final de la pestaña "Alejandro" Y al final de la pestaña del agente
+//    (Vinicius, Emiliana, Dickson, Lucas, Gregorio, Manuela), en el orden en que llegan (la rueda),
+//    con el número "n" que sigue contando. TODO entra: un contacto repetido (mismo teléfono, mismo
+//    nombre, el mismo 1000 veces) se agrega igual, nunca se salta ni se esconde.
+//    Lo único que no se escribe dos veces es el MISMO envío: si la Cúpula reintenta un contacto que
+//    ya mandó (mismo id interno de la Cúpula, por ejemplo porque se cortó internet), no se duplica.
+//    Un contacto que llega otra vez a la Cúpula trae un id nuevo, así que sí se agrega otra vez.
+// 2) BORRAR ("Deshacer importación" en la Cúpula): borra las filas de esa importación, por su "n",
+//    en "Alejandro" y en todas las pestañas de agente. Solo borra la fila si el "n" coincide y,
+//    cuando hay teléfono, también el teléfono. No toca ninguna otra fila.
+//
+// Columnas (iguales en todas las pestañas): A Fecha de leads · B n · C Reclutador · D Nombre · E Edad ·
+// F Idioma · G Cuidad · H Numero telefono · I Informacion. De la J en adelante (Seguimiento, Próximo
+// paso, notas...) este script nunca escribe.
 
 const HOJA = "Alejandro";
-// Nombres del desplegable "Reclutador", en el orden del reparto. El CRM manda el nombre del agente
-// ("Vini", "Emiliana"...) y aquí se convierte al nombre exacto de esta lista.
+// Nombres exactos del desplegable "Reclutador", en el orden del reparto. Cada uno tiene su pestaña.
 const RECLUTADORES = ["Vinicius", "Emiliana", "Dickson", "Lucas", "Gregorio", "Manuela"];
-// Columnas de la pestaña: A n · B Reclutador · C Nombre · D Edad · E Idioma · F Cuidad · G Numero telefono · H Informacion
-const COLUMNAS = 8;
-// Columna de la fecha de envío: se busca por su título en la fila 1. Si no existe, se crea en la
-// primera columna libre a la derecha (no toca las columnas que ya se usan, como Seguimiento).
-const TITULO_FECHA = "Fecha de envío";
+const COLUMNAS = 9; // A..I
+const COL_N = 2; // B
+const COL_TEL = 8; // H
 const ZONA_HORARIA = "America/Bogota";
-// Ids de contactos del CRM ya escritos: se recuerdan 6 horas (lo máximo de CacheService), de sobra para
-// los reintentos del CRM, que son cada minuto.
+const FORMATO_FECHA = "yyyy-mm-dd";
+// Ids de envíos ya escritos (para que un reintento no duplique): se recuerdan 6 horas, lo máximo.
 const SEGUNDOS_RECUERDA_ID = 21600;
 const PREFIJO_ID = "crm_id_";
-const FORMATO_FECHA = "MM/dd/yyyy";
 
 function normalizar_(texto) {
   return String(texto == null ? "" : texto).normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+}
+
+function digitos_(t) {
+  return String(t == null ? "" : t).replace(/\D/g, "");
+}
+
+// Mismo teléfono si los últimos 10 dígitos coinciden (con o sin +57, espacios, etc.).
+function mismoTelefono_(a, b) {
+  const x = digitos_(a), y = digitos_(b);
+  if (!x || !y) return true; // sin teléfono en alguno de los dos: decide solo el "n"
+  return x.slice(-10) === y.slice(-10);
 }
 
 function reclutadorExacto_(nombre) {
@@ -41,40 +61,46 @@ function respuesta_(datos) {
   return ContentService.createTextOutput(JSON.stringify(datos)).setMimeType(ContentService.MimeType.JSON);
 }
 
-// Deja el desplegable de "Reclutador" (columna B, desde la fila 2) solo con los nombres de RECLUTADORES.
-function asegurarDesplegable_(hoja) {
-  const filas = Math.max(hoja.getMaxRows() - 1, 1);
-  const regla = SpreadsheetApp.newDataValidation().requireValueInList(RECLUTADORES, true).setAllowInvalid(false).build();
-  hoja.getRange(2, 2, filas, 1).setDataValidation(regla);
-}
-
-// Número de la columna "Fecha de envío" (la crea con su título si todavía no está).
-function columnaFecha_(hoja) {
-  const ultimaCol = Math.max(hoja.getLastColumn(), COLUMNAS);
-  const titulos = hoja.getRange(1, 1, 1, ultimaCol).getValues()[0];
-  for (let i = 0; i < titulos.length; i++) {
-    if (normalizar_(titulos[i]) === normalizar_(TITULO_FECHA)) return i + 1;
-  }
-  let col = COLUMNAS + 1;
-  for (let i = titulos.length - 1; i >= COLUMNAS; i--) {
-    if (String(titulos[i]).trim()) { col = i + 2; break; }
-  }
-  if (col > hoja.getMaxColumns()) hoja.insertColumnsAfter(hoja.getMaxColumns(), col - hoja.getMaxColumns());
-  hoja.getRange(1, col).setValue(TITULO_FECHA);
-  return col;
-}
-
-// El "n" de una fila como número. Si alguien le puso formato de fecha a la columna A, Sheets lo
-// entrega como fecha (156 → 4 de junio de 1900); aquí se vuelve a convertir en 156.
+// El "n" de una fila como número. Si la columna tiene formato de fecha, Sheets lo entrega como fecha
+// (156 → 4 de junio de 1900); aquí se vuelve a convertir en 156.
 function numeroN_(valor) {
   if (valor instanceof Date) return Math.round((valor.getTime() - new Date(1899, 11, 30).getTime()) / 86400000);
   return Number(valor) || 0;
 }
 
+// Última fila que tiene algo en las columnas A..I (las notas de J en adelante no cuentan).
+function ultimaFilaConDatos_(hoja) {
+  const ultima = hoja.getLastRow();
+  if (ultima < 2) return 1;
+  const valores = hoja.getRange(2, 1, ultima - 1, COLUMNAS).getValues();
+  for (let i = valores.length - 1; i >= 0; i--) {
+    if (valores[i].some(function (v) { return String(v).trim() !== ""; })) return i + 2;
+  }
+  return 1;
+}
+
+function agregarAlFinal_(hoja, filas) {
+  if (!filas.length) return;
+  const desde = ultimaFilaConDatos_(hoja) + 1;
+  const faltan = desde + filas.length - 1 - hoja.getMaxRows();
+  if (faltan > 0) hoja.insertRowsAfter(hoja.getMaxRows(), faltan); // la pestaña crece sola
+  hoja.getRange(desde, 1, filas.length, COLUMNAS).setValues(filas);
+  hoja.getRange(desde, 1, filas.length, 1).setNumberFormat(FORMATO_FECHA);
+  hoja.getRange(desde, COL_N, filas.length, 1).setNumberFormat("0"); // el "n" siempre como número
+}
+
+function pestanas_(libro) {
+  const lista = [];
+  const principal = libro.getSheetByName(HOJA);
+  if (principal) lista.push(principal);
+  RECLUTADORES.forEach(function (r) { const h = libro.getSheetByName(r); if (h) lista.push(h); });
+  return lista;
+}
+
 // Abrir el enlace en el navegador sirve para probar que el script está bien publicado.
 function doGet() {
   const hoja = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOJA);
-  return respuesta_({ ok: !!hoja, hoja: HOJA, reclutadores: RECLUTADORES, fechaDeEnvio: TITULO_FECHA, error: hoja ? undefined : "No existe la pestaña " + HOJA });
+  return respuesta_({ ok: !!hoja, hoja: HOJA, reclutadores: RECLUTADORES, sabeBorrar: true, error: hoja ? undefined : "No existe la pestaña " + HOJA });
 }
 
 function doPost(e) {
@@ -82,63 +108,87 @@ function doPost(e) {
   candado.waitLock(30000); // si llegan dos envíos a la vez, uno espera al otro (nunca se pisan)
   try {
     const datos = JSON.parse((e && e.postData && e.postData.contents) || "{}");
-    const hoja = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOJA);
+    const libro = SpreadsheetApp.getActiveSpreadsheet();
+    const hoja = libro.getSheetByName(HOJA);
     if (!hoja) return respuesta_({ ok: false, error: "No existe la pestaña " + HOJA });
-    asegurarDesplegable_(hoja);
-    const colFecha = columnaFecha_(hoja);
-
-    // Último "n" de la pestaña.
-    const ultimaFila = hoja.getLastRow();
-    let n = 0;
-    if (ultimaFila >= 2) {
-      hoja.getRange(2, 1, ultimaFila - 1, COLUMNAS).getValues().forEach(function (fila) {
-        const numero = numeroN_(fila[0]);
-        if (numero > n) n = numero;
-      });
-    }
-
-    // Envíos que ya se escribieron antes (mismo id del CRM): un reintento no duplica filas.
-    // OJO: aquí NO se compara el teléfono. Un contacto que llega otra vez al CRM trae un id nuevo y
-    // se agrega como fila nueva.
-    const memoria = CacheService.getScriptCache();
-    const filasLlegadas = datos.filas || [];
-    const claves = filasLlegadas.map(function (f) { return PREFIJO_ID + String(f.id || ""); }).filter(function (c) { return c !== PREFIJO_ID; });
-    const yaEscritos = claves.length ? (memoria.getAll(claves) || {}) : {};
-    const escritosAhora = {};
-
-    const nuevas = [];
-    const recibidos = [];
-    const repetidos = [];
-    filasLlegadas.forEach(function (f) {
-      recibidos.push(f.id);
-      const clave = f.id ? PREFIJO_ID + String(f.id) : "";
-      if (clave && (yaEscritos[clave] || escritosAhora[clave])) { repetidos.push(f.id); return; }
-      if (clave) escritosAhora[clave] = "1";
-      const reclutador = reclutadorExacto_(f.reclutador);
-      let info = f.informacion || "";
-      if (!reclutador) info = [info, "Reclutador por revisar: " + (f.reclutador || "sin agente")].filter(Boolean).join(" · ");
-      n += 1;
-      nuevas.push([n, reclutador, f.nombre || "", f.edad || "", f.idioma || "", f.ciudad || "", f.telefono || "", info]);
-    });
-
-    const desde = Math.max(ultimaFila, 1) + 1;
-    const faltan = desde + nuevas.length - 1 - hoja.getMaxRows();
-    if (faltan > 0) hoja.insertRowsAfter(hoja.getMaxRows(), faltan); // la pestaña crece sola
-    if (nuevas.length) {
-      hoja.getRange(desde, 1, nuevas.length, COLUMNAS).setValues(nuevas);
-      hoja.getRange(desde, 1, nuevas.length, 1).setNumberFormat("0"); // el "n" siempre como número
-      // Día de hoy en Colombia, escrito como fecha real (aaaa-mm-dd se lee igual en cualquier idioma
-      // de la hoja) y mostrado como mes/día/año: 12/11/2026.
-      const hoy = Utilities.formatDate(new Date(), ZONA_HORARIA, "yyyy-MM-dd");
-      const rangoFecha = hoja.getRange(desde, colFecha, nuevas.length, 1);
-      rangoFecha.setValues(nuevas.map(function () { return [hoy]; }));
-      rangoFecha.setNumberFormat(FORMATO_FECHA);
-    }
-    if (Object.keys(escritosAhora).length) memoria.putAll(escritosAhora, SEGUNDOS_RECUERDA_ID);
-    return respuesta_({ ok: true, agregados: nuevas.length, recibidos: recibidos, repetidos: repetidos, ultimoN: n });
+    if (datos.accion === "borrar") return respuesta_(borrar_(libro, datos.filas || []));
+    return respuesta_(agregar_(libro, hoja, datos.filas || []));
   } catch (err) {
     return respuesta_({ ok: false, error: String(err && err.message || err) });
   } finally {
     candado.releaseLock();
   }
+}
+
+function agregar_(libro, hoja, filasLlegadas) {
+  // Último "n" de la pestaña Alejandro.
+  const ultimaFila = hoja.getLastRow();
+  let n = 0;
+  if (ultimaFila >= 2) {
+    hoja.getRange(2, COL_N, ultimaFila - 1, 1).getValues().forEach(function (fila) {
+      const numero = numeroN_(fila[0]);
+      if (numero > n) n = numero;
+    });
+  }
+  // Envíos ya escritos (mismo id de la Cúpula): un reintento no duplica filas. Aquí NO se compara
+  // el teléfono ni el nombre: los repetidos de verdad siempre entran.
+  const memoria = CacheService.getScriptCache();
+  const claves = filasLlegadas.map(function (f) { return PREFIJO_ID + String(f.id || ""); }).filter(function (c) { return c !== PREFIJO_ID; });
+  const yaEscritos = claves.length ? (memoria.getAll(claves) || {}) : {};
+  const escritosAhora = {};
+  const hoy = Utilities.formatDate(new Date(), ZONA_HORARIA, "yyyy-MM-dd");
+
+  const nuevas = [];
+  const porAgente = {};
+  const recibidos = [];
+  const repetidos = [];
+  const numeros = {};
+  filasLlegadas.forEach(function (f) {
+    recibidos.push(f.id);
+    const clave = f.id ? PREFIJO_ID + String(f.id) : "";
+    const previo = clave && (escritosAhora[clave] || yaEscritos[clave]);
+    if (previo) { repetidos.push(f.id); if (Number(previo) > 0) numeros[f.id] = Number(previo); return; }
+    const reclutador = reclutadorExacto_(f.reclutador);
+    let info = f.informacion || "";
+    if (!reclutador) info = [info, "Reclutador por revisar: " + (f.reclutador || "sin agente")].filter(Boolean).join(" · ");
+    n += 1;
+    if (clave) escritosAhora[clave] = String(n);
+    if (f.id) numeros[f.id] = n;
+    const fila = [hoy, n, reclutador, f.nombre || "", f.edad || "", f.idioma || "", f.ciudad || "", f.telefono || "", info];
+    nuevas.push(fila);
+    if (reclutador) (porAgente[reclutador] = porAgente[reclutador] || []).push(fila);
+  });
+
+  agregarAlFinal_(hoja, nuevas);
+  Object.keys(porAgente).forEach(function (r) {
+    const pestana = libro.getSheetByName(r);
+    if (pestana) agregarAlFinal_(pestana, porAgente[r]);
+  });
+  if (Object.keys(escritosAhora).length) memoria.putAll(escritosAhora, SEGUNDOS_RECUERDA_ID);
+  return { ok: true, agregados: nuevas.length, recibidos: recibidos, repetidos: repetidos, numeros: numeros, ultimoN: n };
+}
+
+function borrar_(libro, filas) {
+  const pedidos = filas.filter(function (f) { return Number(f.n) > 0; });
+  const borrados = [];
+  const porPestana = {};
+  pestanas_(libro).forEach(function (pestana) {
+    const ultima = pestana.getLastRow();
+    if (ultima < 2) return;
+    const valores = pestana.getRange(2, 1, ultima - 1, COLUMNAS).getValues();
+    const aBorrar = [];
+    valores.forEach(function (v, i) {
+      const nFila = numeroN_(v[COL_N - 1]);
+      if (!nFila) return;
+      const p = pedidos.find(function (f) { return Number(f.n) === nFila && mismoTelefono_(f.telefono, v[COL_TEL - 1]); });
+      if (p) aBorrar.push({ fila: i + 2, n: nFila });
+    });
+    // De abajo hacia arriba, para que las filas de arriba no se muevan mientras se borra.
+    aBorrar.sort(function (a, b) { return b.fila - a.fila; }).forEach(function (x) {
+      pestana.deleteRow(x.fila);
+      if (borrados.indexOf(x.n) < 0) borrados.push(x.n);
+    });
+    porPestana[pestana.getName()] = aBorrar.length;
+  });
+  return { ok: true, borrados: borrados, porPestana: porPestana };
 }

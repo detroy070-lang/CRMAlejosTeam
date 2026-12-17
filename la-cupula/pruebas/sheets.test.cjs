@@ -77,7 +77,7 @@ assert.strictEqual(S.filaParaSheets({ nombre: 'Sin nombre', telefono: '+57 300 0
 console.log('OK 7: nombres por revisar')
 console.log('TODO OK')
 
-// Orden al copiar: tanda más vieja primero, luego por agente (A→Z), luego en el orden de llegada.
+// Orden al copiar y al mandar: tanda más vieja primero; dentro de la tanda, como llegó (la rueda), sin agrupar por agente.
 {
   const nombres = { a1: 'Zoe', a2: 'Ana' }
   const lista = [
@@ -89,29 +89,29 @@ console.log('TODO OK')
   ]
   const copia = JSON.stringify(lista)
   const orden = S.ordenarParaSheets(lista, (id) => nombres[id]).map((c) => c.nombre)
-  assert.deepStrictEqual(orden, ['Viejo Ana 1', 'Viejo Ana 2', 'Viejo Zoe', 'Nuevo Ana', 'Nuevo Zoe'])
+  assert.deepStrictEqual(orden, ['Viejo Zoe', 'Viejo Ana 1', 'Viejo Ana 2', 'Nuevo Zoe', 'Nuevo Ana'])
   assert.strictEqual(JSON.stringify(lista), copia) // no cambia la lista original
-  console.log('OK 6: orden por tanda y agente')
+  console.log('OK 6: orden por tanda y, dentro, como llegó')
 }
 
-// Bloques por agente en el orden del reparto: Vini, Emiliana, Dickson, Lucas, Gregorio, Manuela (no A→Z).
+// El número del día (numeroDia, que sigue la rueda) manda dentro de la tanda.
 {
   const nombres = { v: 'Vini', e: 'Emiliana', d: 'Dickson', l: 'Lucas', g: 'Gregorio', m: 'Manuela' }
   const lista = [
-    { id: '8', nombre: 'M1', agenteId: 'm', loteId: 1000 },
-    { id: '7', nombre: 'G1', agenteId: 'g', loteId: 1000 },
-    { id: '1', nombre: 'L1', agenteId: 'l', loteId: 1000, telefono: '+573001112233' },
-    { id: '2', nombre: 'D1', agenteId: 'd', loteId: 1000 },
-    { id: '3', nombre: 'V1', agenteId: 'v', loteId: 1000 },
-    { id: '4', nombre: 'E1', agenteId: 'e', loteId: 1000 },
-    { id: '5', nombre: 'V2', agenteId: 'v', loteId: 1000 },
-    { id: '6', nombre: 'V3', agenteId: 'v', loteId: 2000 },
+    { id: '8', nombre: 'M1', agenteId: 'm', loteId: 1000, numeroDia: 6 },
+    { id: '7', nombre: 'G1', agenteId: 'g', loteId: 1000, numeroDia: 5 },
+    { id: '1', nombre: 'L1', agenteId: 'l', loteId: 1000, numeroDia: 4, telefono: '+573001112233' },
+    { id: '2', nombre: 'D1', agenteId: 'd', loteId: 1000, numeroDia: 3 },
+    { id: '3', nombre: 'V1', agenteId: 'v', loteId: 1000, numeroDia: 1 },
+    { id: '4', nombre: 'E1', agenteId: 'e', loteId: 1000, numeroDia: 2 },
+    { id: '5', nombre: 'V2', agenteId: 'v', loteId: 1000, numeroDia: 7 },
+    { id: '6', nombre: 'V3', agenteId: 'v', loteId: 2000, numeroDia: 8 },
   ]
   const orden = S.ordenarParaSheets(lista, (id) => nombres[id]).map((c) => c.nombre)
-  assert.deepStrictEqual(orden, ['V1', 'V2', 'E1', 'D1', 'L1', 'G1', 'M1', 'V3'])
+  assert.deepStrictEqual(orden, ['V1', 'E1', 'D1', 'L1', 'G1', 'M1', 'V2', 'V3'])
   const filas = S.filasParaSheetsAuto(lista, (id) => nombres[id], new Date(2026, 11, 10))
-  assert.deepStrictEqual(filas.map((f) => f.reclutador), ['Vini', 'Vini', 'Emiliana', 'Dickson', 'Lucas', 'Gregorio', 'Manuela', 'Vini'])
-  assert.strictEqual(filas[4].telefono, '+573001112233')
+  assert.deepStrictEqual(filas.map((f) => f.reclutador), ['Vini', 'Emiliana', 'Dickson', 'Lucas', 'Gregorio', 'Manuela', 'Vini', 'Vini'])
+  assert.strictEqual(filas[3].telefono, '+573001112233')
   assert.deepStrictEqual(Object.keys(filas[0]), ['id', 'reclutador', 'nombre', 'edad', 'idioma', 'ciudad', 'telefono', 'informacion'])
-  console.log('OK 8: bloques Vini → Emiliana → Dickson → Lucas → Gregorio → Manuela y filas para el envío automático')
+  console.log('OK 8: rueda Vini → Emiliana → Dickson → Lucas → Gregorio → Manuela y filas para el envío automático')
 }
