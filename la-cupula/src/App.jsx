@@ -2712,7 +2712,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
     onUpdateCandidatos([...nuevos, ...candidatos]);
     const { nuevoPuntero } = calcularSiguientesAsignaciones(borradores.length, puntero, asistenciaHoy, ORDEN_ASIGNACION);
     onUpdatePuntero(nuevoPuntero);
-    onImportado(nuevos.map((n) => n.id));
+    onImportado(nuevos.map((n) => n.id), puntero);
     if (aSheets) setTimeout(() => { setAvisoSheets(null); onEnviarASheets(); }, 0);
     setBorradores(null);
     setOmitidos([]);
@@ -2759,7 +2759,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
           <CornerFrame color={COLORS.neonRed} size={12} thickness={2} />
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
             <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted }}>
-              {tr("Última importación: {n} contacto(s), hace un momento.", { n: ultimaImportacion.ids.length })}
+              {tr("Última importación: {n} contacto(s). Deshacer la borra y devuelve el turno como estaba antes.", { n: ultimaImportacion.ids.length })}
             </div>
             <NeonButton small onClick={onDeshacerImportacion}>{tr("Deshacer última importación")}</NeonButton>
           </div>
@@ -9726,7 +9726,11 @@ export default function LaCupula() {
   const [asistencia, setAsistencia] = useState(null);
   // Cambios del líder a la tabla de bonos (solo lo editado; lo demás sale de TABULADOR_BONOS_BASE).
   const [bonos, setBonos] = useState({});
-  const [ultimaImportacion, setUltimaImportacion] = useState(null);
+  // Historial de importaciones (lo más nuevo al final). Se guarda en la base para que
+  // "Deshacer" funcione como Ctrl+Z aunque se recargue la página, una importación a la vez.
+  const [historialImport, setHistorialImport] = useState([]);
+  const ultimaImportacion = historialImport.length > 0 ? historialImport[historialImport.length - 1] : null;
+  const guardarHistorialImport = useCallback((next) => { setHistorialImport(next); saveData(k("importaciones_hist"), next); }, []);
   const [session, setSession] = useState(null);
   // Idioma de la pantalla de inicio de sesión: el último que se usó en este dispositivo.
   const [idiomaDispositivo, setIdiomaDispositivo] = useState(() => {
@@ -9824,6 +9828,7 @@ export default function LaCupula() {
       usersRef.current = u; candidatosRef.current = c; tareasRef.current = t;
       mensajesRef.current = m; archivoRef.current = ma; asistenciaRef.current = asis;
       setUsers(u); setCandidatos(c); setTareas(t); setMensajes(m); setMensajesArchivo(ma); setChatConfig(cfg); setPuntero(p); setAsistencia(asis); setLoading(false);
+      fetchData(k("importaciones_hist")).then((h) => { if (Array.isArray(h)) setHistorialImport(h); }).catch(() => {});
 
       // Restaura la sesión guardada (si no ha expirado) para no tener que loguearse
       // otra vez cada vez que se recarga la página o se reabre la app.
@@ -10098,13 +10103,15 @@ export default function LaCupula() {
             candidatos={candidatos} onUpdateCandidatos={updateCandidatos} puntero={puntero} onUpdatePuntero={updatePuntero}
             usuarios={usuariosActivos} asistenciaHoy={asistencia[todayStr()] || null}
             ultimaImportacion={ultimaImportacion}
-            onImportado={(ids) => setUltimaImportacion({ ids, ts: Date.now() })}
+            onImportado={(ids, punteroAntes) => guardarHistorialImport([...historialImport, { ids, punteroAntes, ts: Date.now() }].slice(-15))}
             onEnviarASheets={enviarPendientesASheets}
             estadoSheets={estadoSheets}
             onDeshacerImportacion={() => {
               if (!ultimaImportacion) return;
               updateCandidatos(candidatos.filter((c) => !ultimaImportacion.ids.includes(c.id)));
-              setUltimaImportacion(null);
+              // Devolver el turno del reparto a como estaba antes de esa importación.
+              if (ultimaImportacion.punteroAntes !== undefined && ultimaImportacion.punteroAntes !== null) updatePuntero(ultimaImportacion.punteroAntes);
+              guardarHistorialImport(historialImport.slice(0, -1));
             }}
           />
         )}
