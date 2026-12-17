@@ -71,12 +71,11 @@ assert.deepStrictEqual(r.contactos.map((c) => [c.nombre, c.telefono, c.pais]), [
   ['Maria Prueba', '+573000000041', 'Colombia'],
   ['Luis Prueba', '4120000042', 'Venezuela'], // sin Мобільний: número de WhatsApp; país por la bandera
   ['Ana Prueba', '@ana_prueba', 'Perú'],
-  ['Sin Numero', '', 'Ecuador'],
 ])
 assert.ok(/Ciudad: Santa Marta/.test(r.contactos[1].notas))
 assert.ok(/Ciudad: Caracas/.test(r.contactos[2].notas))
-assert.deepStrictEqual(r.omitidos, []) // "Sin Numero" entra igual, marcado para revisar
-assert.ok(/número de teléfono claro/.test(r.contactos[4].revisar))
+// Regla de Daniel (17 dic): sin teléfono no es un contacto. No se cuenta, pero se avisa.
+assert.deepStrictEqual(r.omitidos.map((o) => o.motivo), ['Sin teléfono: no es un contacto'])
 assert.ok(r.contactos.every((c) => !/alejandro/i.test(c.nombre)))
 console.log('OK 3: varios mensajes seguidos')
 
@@ -100,5 +99,37 @@ console.log('OK 4: encabezado con bandera')
   const r6 = X.analizarMensajesTelegram('alejandro lopez\nhola equipo\n\nІм`я : Ana\nМобільний : +573001112233')
   assert.strictEqual(r6.contactos.length, 1)
   console.log('OK 5: encabezados de Telegram no cuentan como contactos')
+}
+// 6) Sección 7 de la especificación: el texto de hoy, 64 contactos con UN encabezado de Telegram arriba.
+//    Debe contar exactamente 64: con repetidos, con uno sin nombre (entra como "Sin nombre"), con uno
+//    que solo trae WhatsApp y uno que solo trae usuario de Telegram. Un bloque sin teléfono no cuenta.
+{
+  const ciudades = [['🇨🇴', 'Medellín'], ['🇨🇴', 'Cali'], ['🇻🇪', 'Caracas'], ['🇵🇪', 'Lima'], ['🇲🇽', 'CDMX'], ['🇪🇨', 'Quito']]
+  const bloques = []
+  for (let i = 0; i < 64; i++) {
+    const [b, c] = ciudades[i % ciudades.length]
+    if (i === 10 || i === 11) { bloques.push(JOHAN); continue } // el mismo contacto, repetido
+    if (i === 20) { bloques.push([`${b}${c} Ісп БО🇪🇸`, 'Вік : 1998-02-03', 'Якими мовами володіє : Español', 'Мобільний : +573110000020'].join('\n')); continue } // sin nombre
+    if (i === 30) { bloques.push(otro(`Persona ${i}`, c, b, '', ['Актуальний номер Telegram/WhatsApp : Wpp 3120000030'])); continue }
+    if (i === 40) { bloques.push(otro(`Persona ${i}`, c, b, '', ['Актуальний номер Telegram/WhatsApp : @persona_40'])); continue }
+    bloques.push(otro(`Persona ${i}`, c, b, `+5730000${String(i).padStart(5, '0')}`))
+  }
+  const HOY_TEXTO = ['[12/17/2026 5:32 AM] Alejandro Lopez:', ...bloques].join('\n\n')
+  const r6 = X.analizarMensajesTelegram(HOY_TEXTO)
+  assert.strictEqual(r6.contactos.length, 64, `contó ${r6.contactos.length}`)
+  assert.deepStrictEqual(r6.omitidos, [])
+  assert.strictEqual(r6.contactos.filter((c) => c.nombre === 'Johan').length, 2) // el repetido entra las 2 veces
+  assert.strictEqual(r6.contactos[20].nombre, 'Sin nombre')
+  assert.strictEqual(r6.contactos[20].telefono, '+573110000020')
+  assert.strictEqual(r6.contactos[19].telefono, '+573000000019') // el de arriba no se comió al de abajo
+  assert.ok(r6.contactos.every((c) => c.telefono), 'todos tienen teléfono')
+  // Lo mismo pegado sin líneas en blanco entre mensajes: también 64.
+  assert.strictEqual(X.analizarMensajesTelegram(HOY_TEXTO.replace(/\n\n/g, '\n')).contactos.length, 64)
+  // Con un bloque sin teléfono en el medio: sigue contando 64 y ese bloque se muestra como omitido.
+  const conBasura = HOY_TEXTO.replace('[12/17/2026 5:32 AM] Alejandro Lopez:', '[12/17/2026 5:32 AM] Alejandro Lopez:\n\nІм`я : Nadie\nЯкими мовами володіє : Español')
+  const r7 = X.analizarMensajesTelegram(conBasura)
+  assert.strictEqual(r7.contactos.length, 64)
+  assert.deepStrictEqual(r7.omitidos.map((o) => o.motivo), ['Sin teléfono: no es un contacto'])
+  console.log('OK 6: el texto de hoy (64 con un encabezado de Telegram) cuenta 64')
 }
 console.log('TODO OK')

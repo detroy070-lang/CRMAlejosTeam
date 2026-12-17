@@ -405,6 +405,12 @@ function calcularSiguientesAsignaciones(cantidad, punteroInicial, asistenciaHoy,
 // Para que el líder elija a mano quién recibe el próximo contacto (por si el orden falló):
 // devuelve el puntero que hace que ese agente sea el siguiente. Después el reparto sigue
 // el orden normal desde ahí, saltando ausentes igual que siempre.
+// El primer contacto que repartió una tanda (el del índice 0 en el id "c<hora>_0"): con él se sabe
+// cómo estaba el turno justo antes de importarla.
+function primeroDeLaRueda(lote) {
+  const indice = (c) => { const m = String((c && c.id) || "").match(/_(\d+)$/); return m ? Number(m[1]) : 0; };
+  return [...(lote || [])].sort((a, b) => (Number(a.loteId) || 0) - (Number(b.loteId) || 0) || indice(a) - indice(b))[0] || null;
+}
 function punteroParaEmpezarCon(agenteId, ORDEN_ASIGNACION) {
   const idx = (ORDEN_ASIGNACION || []).indexOf(agenteId);
   return idx >= 0 ? idx : null;
@@ -837,6 +843,11 @@ function analizarMensajesTelegram(textoCompleto) {
     bloquesCrudos = String(textoCompleto).split(/\n\s*\n+/);
   }
 
+  // Un mensaje sin línea de nombre quedaría pegado al de arriba (los bloques empiezan en el nombre):
+  // si dentro de un bloque, DESPUÉS de un teléfono, aparece otra línea de bandera ("🇨🇴Cali Ісп БО🇪🇸"),
+  // ahí empieza otro mensaje. Así un contacto con teléfono y sin nombre también cuenta.
+  bloquesCrudos = bloquesCrudos.flatMap(partirPorBanderas);
+
   const contactos = [], omitidos = [];
   bloquesCrudos.forEach((bloque) => {
     if (!bloque || !bloque.trim()) return;
@@ -848,9 +859,29 @@ function analizarMensajesTelegram(textoCompleto) {
     const r = parseMensajeIndividual(bloque);
     if (!r) return;
     if (r.omitido) omitidos.push({ resumen: r.resumen, motivo: r.motivo });
+    // Regla de Daniel (2026-12-17): un contacto es un bloque CON teléfono (número o usuario de
+    // Telegram). Sin teléfono no es un contacto: no se cuenta, pero se muestra en "omitidos".
+    else if (!String(r.telefono || "").trim()) omitidos.push({ resumen: resumenMensaje(bloque), motivo: "Sin teléfono: no es un contacto" });
     else contactos.push(r);
   });
   return { contactos, omitidos };
+}
+function esLineaBandera(linea) { return /^\s*[\u{1F1E6}-\u{1F1FF}]{2}/u.test(String(linea || "")) && !String(linea).includes(":"); }
+function lineaTieneTelefono(linea) {
+  const l = String(linea || "");
+  if (/\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}[-./]\d{1,2}[-./]\d{2,4}/.test(l)) return false; // una fecha no es teléfono
+  return /\d{7,}/.test(l.replace(/[\s().-]/g, "")) || /@[A-Za-z0-9_]{4,}/.test(l);
+}
+function partirPorBanderas(bloque) {
+  const partes = [];
+  let actual = [], conTelefono = false;
+  for (const l of String(bloque || "").split("\n")) {
+    if (conTelefono && esLineaBandera(l)) { partes.push(actual.join("\n")); actual = []; conTelefono = false; }
+    actual.push(l);
+    if (lineaTieneTelefono(l)) conTelefono = true;
+  }
+  partes.push(actual.join("\n"));
+  return partes;
 }
 // "[12/17/2026 5:32 AM] Alejandro Lopez: texto" → "texto"; "[17.12.2026 05:32] Nombre:" → "".
 function quitarEncabezadoTelegram(linea) {
@@ -956,6 +987,66 @@ const VENTANA_REMOTA_MS = 15000;
 // Lo último que ESTA pantalla escribió en cada registro, para no confundirlo con un cambio ajeno.
 const ESCRITURAS_PROPIAS = {};
 
+// ── Borrados de verdad ("lápidas") ──
+// Cuando se deshace una importación (o se reinicia el día, o se vacía la papelera), el id del contacto
+// queda anotado en "<clave>_borrados/<id>". Todas las pantallas escuchan esa lista y:
+//  - nunca vuelven a escribir ese contacto, aunque tengan una copia vieja en memoria (otra pestaña
+//    abierta, otro agente con la app abierta);
+//  - si por un segundo de diferencia alguien alcanzó a escribirlo, lo vuelven a quitar.
+// Así un contacto deshecho no vuelve nunca. "hoja": "pendiente" = falta borrar sus filas en Google
+// Sheets (el CRM del líder lo hace solo y reintenta); "ok" = ya se borró; false = no se toca la hoja.
+const BORRADOS = {};
+function rutaBorrados(nombre) { return `${k(nombre)}_borrados`; }
+function lapidas(nombre) { return (BORRADOS[nombre] = BORRADOS[nombre] || {}); }
+function estaBorrado(nombre, clave) { return !!lapidas(nombre)[clave]; }
+function sinBorrados(nombre, lista) {
+  const l = lapidas(nombre);
+  const { idDe } = COLECCIONES[nombre];
+  return (lista || []).filter((r) => r && !l[claveSegura(idDe(r))]);
+}
+function recibirLapidas(nombre, valor) {
+  BORRADOS[nombre] = valor || {};
+  return BORRADOS[nombre];
+}
+// Borra de verdad, para todos: primero la lápida (así ninguna pantalla lo puede revivir) y después el registro.
+async function borrarDeVerdad(nombre, ids, hoja, extra) {
+  const ahora = Date.now();
+  const lapida = {}, nulos = {};
+  for (const id of ids || []) {
+    const clave = claveSegura(id);
+    const datos = { ts: ahora, hoja: hoja || false, ...((extra && extra[id]) || {}) };
+    lapida[clave] = datos;
+    lapidas(nombre)[clave] = datos;
+    nulos[clave] = null;
+    delete (ORDEN_REG[nombre] || {})[clave];
+  }
+  if (Object.keys(lapida).length === 0) return;
+  await rtdbUpdate(rtdbRef(rtdb, rutaBorrados(nombre)), lapida);
+  await rtdbUpdate(rtdbRef(rtdb, rutaReg(nombre)), nulos);
+}
+async function cargarLapidas(nombre) {
+  try {
+    const snap = await rtdbGet(rtdbRef(rtdb, rutaBorrados(nombre)));
+    return recibirLapidas(nombre, snap.exists() ? snap.val() : {});
+  } catch (e) { return lapidas(nombre); }
+}
+function escucharLapidas(nombre, onLapidas) {
+  return rtdbEscuchar(rutaBorrados(nombre), (valor) => onLapidas(recibirLapidas(nombre, valor)));
+}
+// Marca en las lápidas que sus filas de la hoja ya se borraron.
+function marcarLapidasHoja(nombre, claves, estado) {
+  const cambios = {};
+  for (const clave of claves) {
+    const actual = lapidas(nombre)[clave];
+    if (!actual) continue;
+    const nuevo = { ...actual, hoja: estado };
+    lapidas(nombre)[clave] = nuevo;
+    cambios[clave] = nuevo;
+  }
+  if (Object.keys(cambios).length === 0) return Promise.resolve();
+  return rtdbUpdate(rtdbRef(rtdb, rutaBorrados(nombre)), cambios).catch(() => {});
+}
+
 function recordarOrden(nombre, valor) {
   const mapa = (ORDEN_REG[nombre] = ORDEN_REG[nombre] || {});
   if (!valor) return;
@@ -997,6 +1088,8 @@ function escribirLista(nombre, actual, siguiente) {
   const base = ahora * 1000;
   (siguiente || []).forEach((r, i) => {
     const clave = claveSegura(idDe(r));
+    // Borrado de verdad (deshacer, reiniciar el día, papelera): nunca se vuelve a escribir.
+    if (estaBorrado(nombre, clave)) { cambios[clave] = null; return; }
     const texto = JSON.stringify(r);
     if (antes.get(clave) === texto) return;
     if (pisariaRemoto(clave, texto)) return;
@@ -1008,6 +1101,8 @@ function escribirLista(nombre, actual, siguiente) {
   for (const clave of antes.keys()) {
     if (!quedan.has(clave) && !borrariaNuevoRemoto(clave)) { cambios[clave] = null; delete mapaOrden[clave]; propias[clave] = null; }
   }
+  // Un nulo para algo que ya no está en la base no hace falta mandarlo, salvo el de una lápida.
+  for (const clave of Object.keys(cambios)) if (cambios[clave] === null && !antes.has(clave) && !estaBorrado(nombre, clave)) delete cambios[clave];
   if (Object.keys(cambios).length === 0) return Promise.resolve();
   return rtdbUpdate(rtdbRef(rtdb, rutaReg(nombre)), cambios).catch(() => {});
 }
@@ -1028,7 +1123,7 @@ function escribirObjeto(nombre, actual, siguiente) {
 async function cargarLista(nombre, seedFn) {
   try {
     const snap = await rtdbGet(rtdbRef(rtdb, rutaReg(nombre)));
-    if (snap.exists()) { recordarOrden(nombre, snap.val()); return regALista(nombre, snap.val()); }
+    if (snap.exists()) { recordarOrden(nombre, snap.val()); return sinBorrados(nombre, regALista(nombre, snap.val())); }
   } catch (e) {}
   const vieja = await loadOrSeed(k(nombre), seedFn);
   const lista = Array.isArray(vieja) ? vieja : [];
@@ -1068,7 +1163,11 @@ function escucharLista(nombre, onLista) {
     }
     previo = valor || {};
     recordarOrden(nombre, valor);
-    onLista(regALista(nombre, valor));
+    // Si una pantalla con copia vieja alcanzó a escribir algo ya borrado de verdad, se vuelve a quitar.
+    const revivido = {};
+    for (const clave of Object.keys(valor || {})) if (estaBorrado(nombre, clave)) revivido[clave] = null;
+    if (Object.keys(revivido).length) rtdbUpdate(rtdbRef(rtdb, rutaReg(nombre)), revivido).catch(() => {});
+    onLista(sinBorrados(nombre, regALista(nombre, valor)));
   });
 }
 function escucharObjeto(nombre, onObjeto) {
@@ -2548,7 +2647,9 @@ function separarRepetidos(filas, candidatos) {
 }
 // ===== Fin importar tabla (lógica) =====
 
-function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpdatePuntero, usuarios, asistenciaHoy: asistenciaHoyMarcada, ultimaImportacion, onImportado, onDeshacerImportacion, onEnviarASheets, estadoSheets }) {
+function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpdatePuntero, usuarios, asistenciaHoy: asistenciaHoyMarcada, ultimaImportacion, onImportado, onDeshacerImportacion, onEnviarASheets, estadoSheets, avisoDeshacer, trabajandoDeshacer, importadosHoy, onContarFilasHoy, onReiniciarDia }) {
+  // "Reiniciar el día": null = cerrado; { contando } mientras pregunta a la hoja; luego { filas, error, agente }.
+  const [reinicio, setReinicio] = useState(null);
   // Quien tiene el reparto pausado (Usuarios) cuenta como ausente para el reparto.
   const asistenciaHoy = asistenciaParaReparto(asistenciaHoyMarcada, usuarios);
   const [texto, setTexto] = useState("");
@@ -2761,17 +2862,52 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
         </Card>
       )}
 
-      {ultimaImportacion && ultimaImportacion.ids.length > 0 && (
-        <Card style={{ marginBottom: 16, borderColor: COLORS.neonRed }}>
-          <CornerFrame color={COLORS.neonRed} size={12} thickness={2} />
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-            <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted }}>
-              {tr("Última importación: {n} contacto(s). Deshacer la borra de la app y de la hoja y devuelve el turno como estaba antes.", { n: ultimaImportacion.ids.length })}
-            </div>
-            <NeonButton small onClick={onDeshacerImportacion}>{tr("Deshacer última importación")}</NeonButton>
+      <Card style={{ marginBottom: 16, borderColor: COLORS.neonRed }}>
+        <CornerFrame color={COLORS.neonRed} size={12} thickness={2} />
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted }}>
+            {ultimaImportacion && ultimaImportacion.ids.length > 0
+              ? tr("Última importación: {n} contacto(s). Deshacer la borra de la app y de la hoja y devuelve el turno como estaba antes.", { n: ultimaImportacion.ids.length })
+              : tr("No hay importaciones para deshacer.")}
           </div>
-        </Card>
-      )}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {ultimaImportacion && ultimaImportacion.ids.length > 0 && (
+              <NeonButton small onClick={onDeshacerImportacion} disabled={trabajandoDeshacer}>{tr("Deshacer última importación")}</NeonButton>
+            )}
+            {importadosHoy && importadosHoy.length > 0 && !reinicio && (
+              <NeonButton small onClick={async () => {
+                const primero = primeroDeLaRueda(importadosHoy);
+                setReinicio({ contando: true, agente: (primero && primero.agenteId) || presentes[0] || "" });
+                const r = await onContarFilasHoy();
+                setReinicio((x) => (x ? { ...x, contando: false, filas: r.ok ? r.filas : null, error: r.ok ? "" : r.error } : x));
+              }} disabled={trabajandoDeshacer}>{tr("Reiniciar el día")}</NeonButton>
+            )}
+          </div>
+        </div>
+        {reinicio && (
+          <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${COLORS.steel}`, fontFamily: FONT_MONO, fontSize: 12, color: COLORS.white }}>
+            <div style={{ marginBottom: 8 }}>
+              {reinicio.contando
+                ? tr("Contando las filas de hoy en la hoja…")
+                : reinicio.error
+                  ? tr("Se van {n} contacto(s) de la app. La hoja no contestó ({error}): sus filas de hoy se borran cuando conteste.", { n: importadosHoy.length, error: reinicio.error })
+                  : tr("Se van {n} contacto(s) de la app y {f} fila(s) de la hoja (todas las de hoy, en Alejandro y en cada agente).", { n: importadosHoy.length, f: reinicio.filas })}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <label htmlFor="reinicio-siguiente" style={{ color: COLORS.textMuted }}>{tr("¿A quién le toca el próximo contacto?")}</label>
+              <select id="reinicio-siguiente" value={reinicio.agente} onChange={(e) => setReinicio((x) => ({ ...x, agente: e.target.value }))}
+                style={{ background: COLORS.bgPanelAlt, color: COLORS.white, border: `1px solid ${COLORS.steel}`, padding: "4px 8px", fontFamily: FONT_BODY }}>
+                {ORDEN_ASIGNACION.map((id) => <option key={id} value={id}>{nombreDe(id)}</option>)}
+              </select>
+              <NeonButton small active disabled={reinicio.contando || trabajandoDeshacer || !reinicio.agente} onClick={() => { const a = reinicio.agente; setReinicio(null); onReiniciarDia(a); }}>
+                {tr("Sí, reiniciar el día")}
+              </NeonButton>
+              <NeonButton small onClick={() => setReinicio(null)}>{tr("Cancelar")}</NeonButton>
+            </div>
+          </div>
+        )}
+        {avisoDeshacer && <div style={{ fontFamily: FONT_MONO, fontSize: 12, marginTop: 10, color: avisoDeshacer.ok ? COLORS.neonSuccess : COLORS.neonRed }}>{avisoDeshacer.texto}</div>}
+      </Card>
       <Card style={{ marginBottom: 16 }}>
         <CornerFrame color={COLORS.neonSuccess} size={14} thickness={2} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
@@ -9760,6 +9896,7 @@ export default function LaCupula() {
   useEffect(() => {
     (async () => {
       let u = await cargarLista("users", seedUsers);
+      await cargarLapidas("candidatos"); // primero lo borrado de verdad, para no mostrarlo ni un segundo
       const c = await cargarLista("candidatos", seedCandidatos);
       let t = await cargarLista("tareas", seedTareas);
 
@@ -9920,10 +10057,22 @@ export default function LaCupula() {
   // Cada "update" guarda solo los registros que cambiaron (ver escribirLista).
   // "borrar" = ids que se quieren eliminar de verdad (solo la papelera). Cualquier otro que falte en
   // "next" se conserva (ver conservarFaltantes): un guardado nunca borra contactos por accidente.
+  // Los ids de "borrar" (vaciar la papelera) se borran de verdad para todos (ver borrarDeVerdad): sus
+  // filas de la hoja NO se tocan, la hoja es el registro del tráfico que llegó.
   const updateCandidatos = useCallback((next, borrar) => {
-    const lista = conservarFaltantes(candidatosRef.current, next, borrar);
+    if (borrar && borrar.length) borrarDeVerdad("candidatos", borrar, false).catch(() => {});
+    const lista = sinBorrados("candidatos", conservarFaltantes(candidatosRef.current, next, borrar));
     escribirLista("candidatos", candidatosRef.current, lista); candidatosRef.current = lista; setCandidatos(lista);
   }, []);
+  // Lápidas en tiempo real: lo que otra pantalla deshizo desaparece aquí al instante y no se puede revivir.
+  useEffect(() => {
+    if (!session) return;
+    return escucharLapidas("candidatos", (l) => {
+      const actual = candidatosRef.current || [];
+      const limpia = sinBorrados("candidatos", actual);
+      if (limpia.length !== actual.length) { candidatosRef.current = limpia; setCandidatos(limpia); }
+    });
+  }, [session?.id]);
   // Contactos que la hoja de Google Sheets ya recibió: se quita la marca de pendiente y se guarda el
   // "n" de su fila (y el teléfono que se escribió), para que "Deshacer importación" pueda borrar
   // esa misma fila de la hoja.
@@ -9945,6 +10094,38 @@ export default function LaCupula() {
   // seguro. Un contacto que llega otra vez (id nuevo) sí se agrega otra vez a la hoja.
   const [estadoSheets, setEstadoSheets] = useState(null);
   const enviandoSheetsRef = useRef(false);
+  // Espera (máx. 20 s) a que termine otro envío a la hoja y toma el turno. Nunca hay dos a la vez.
+  const tomarTurnoSheets = useCallback(async () => {
+    for (let i = 0; i < 40 && enviandoSheetsRef.current; i++) await new Promise((r) => setTimeout(r, 500));
+    if (enviandoSheetsRef.current) return false;
+    enviandoSheetsRef.current = true;
+    return true;
+  }, []);
+  // Filas por borrar en la hoja (lo deshecho): las lápidas con hoja "pendiente". Las borra por el id
+  // oculto de la Cúpula (columna Z) y, para filas viejas sin id, por su n y teléfono. Si la hoja no
+  // contesta, quedan pendientes y se reintenta solo. Devuelve { ok, filas } o { ok: false, error }.
+  const borrarPendientesEnSheets = useCallback(async (yaTengoTurno) => {
+    if (!yaTengoTurno && !(await tomarTurnoSheets())) return { ok: false, error: tr("la hoja está ocupada con otro envío") };
+    try {
+      const pendientes = Object.entries(lapidas("candidatos")).filter(([, x]) => x && x.hoja === "pendiente");
+      if (pendientes.length === 0) return { ok: true, filas: 0, nada: true };
+      const cfg = await fetchData(k("sheets_config"));
+      const url = cfg && cfg.url;
+      if (!url) return { ok: false, error: tr("no hay enlace de Google Sheets") };
+      const filas = pendientes.map(([clave, x]) => ({ id: x.id || clave, n: Number(x.n) || 0, telefono: x.tel || "" }));
+      const resp = await fetch(url, { method: "POST", body: JSON.stringify({ accion: "borrar", filas }) });
+      let datos = null;
+      try { datos = await resp.json(); } catch (e) { throw new Error(tr("la hoja no contestó bien (código {c})", { c: resp.status })); }
+      if (!datos || !datos.ok) throw new Error((datos && datos.error) || tr("la hoja no contestó"));
+      if (!(Number(datos.version) >= 3)) throw new Error(tr("el script de la hoja es viejo: falta pegar el Codigo.gs nuevo"));
+      await marcarLapidasHoja("candidatos", pendientes.map(([clave]) => clave), "ok");
+      return { ok: true, filas: Number(datos.filas) || 0, porPestana: datos.porPestana || {} };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    } finally {
+      if (!yaTengoTurno) enviandoSheetsRef.current = false;
+    }
+  }, [tomarTurnoSheets]);
   const enviarPendientesASheets = useCallback(async () => {
     if (enviandoSheetsRef.current) return { ocupado: true };
     enviandoSheetsRef.current = true;
@@ -9976,62 +10157,127 @@ export default function LaCupula() {
     let esperarHasta = 0;
     const intentar = async () => {
       if (Date.now() < esperarHasta) return;
+      // Primero lo que hay que borrar (lo deshecho), después lo nuevo.
+      const b = await borrarPendientesEnSheets();
+      if (b && b.ok === false && !/ocupada/.test(b.error || "")) { esperarHasta = Date.now() + 60000; return; }
       const r = await enviarPendientesASheets();
       if (r && r.ok === false) esperarHasta = Date.now() + 60000;
     };
     intentar();
     const id = setInterval(intentar, 15000);
     return () => clearInterval(id);
-  }, [esLiderSesion, enviarPendientesASheets]);
+  }, [esLiderSesion, enviarPendientesASheets, borrarPendientesEnSheets]);
   const updatePuntero = useCallback((next) => { setPuntero(next); saveData(k("puntero"), next); }, []);
   // ===== Deshacer importación (como Ctrl+Z) =====
-  // Qué se deshace: la última importación guardada en el historial. Si no hay historial (tandas
-  // importadas antes de esta versión), la última tanda del día, y el turno vuelve al agente que
-  // recibió el primer contacto de esa tanda (así estaba el reparto justo antes de importarla).
+  // Qué se deshace: la importación más nueva del historial que todavía tenga contactos en la app. Si no
+  // hay historial (tandas importadas antes de esta versión), la última tanda del día, y el turno vuelve
+  // al agente que recibió el primer contacto de esa tanda (así estaba el reparto justo antes de importarla).
+  const [avisoDeshacer, setAvisoDeshacer] = useState(null); // { ok, texto }
+  const [trabajandoDeshacer, setTrabajandoDeshacer] = useState(false);
   const objetivoDeshacer = useMemo(() => {
-    if (ultimaImportacion && ultimaImportacion.ids && ultimaImportacion.ids.length) return { ...ultimaImportacion, desdeHistorial: true };
+    const existen = new Set((candidatos || []).map((c) => c && c.id));
+    for (let i = historialImport.length - 1; i >= 0; i--) {
+      const h = historialImport[i];
+      if (h && h.ids && h.ids.some((id) => existen.has(id))) return { ...h, ids: h.ids.filter((id) => existen.has(id)), indiceHistorial: i, desdeHistorial: true };
+    }
     const hoy = todayStr();
     const deHoy = (candidatos || []).filter((c) => c && c.loteId && !c.agregadoManual && diaDeContacto(c) === hoy);
     if (deHoy.length === 0) return null;
     const lote = Math.max(...deHoy.map((c) => Number(c.loteId) || 0));
     const delLote = deHoy.filter((c) => Number(c.loteId) === lote);
-    // El primero de la rueda es el del índice 0 en el id ("c<hora>_0").
-    const indice = (c) => { const m = String(c.id).match(/_(\d+)$/); return m ? Number(m[1]) : 0; };
-    const primero = [...delLote].sort((a, b) => indice(a) - indice(b))[0];
+    const primero = primeroDeLaRueda(delLote);
     const pos = ordenAsignacion((usersRef.current || []).filter((u) => !u.desactivado)).indexOf(primero && primero.agenteId);
     return { ids: delLote.map((c) => c.id), punteroAntes: pos >= 0 ? pos : null, loteId: lote, desdeHistorial: false };
-  }, [ultimaImportacion, candidatos]);
+  }, [historialImport, candidatos]);
+  // Borra de verdad (app para todos + cola de la hoja) y luego intenta la hoja ya mismo.
+  const borrarContactosYFilas = useCallback(async (ids) => {
+    const set = new Set(ids);
+    const extra = {};
+    (candidatosRef.current || []).forEach((c) => { if (set.has(c.id)) extra[c.id] = { id: c.id, n: Number(c.sheetsN) || 0, tel: c.sheetsTel || "" }; });
+    ids.forEach((id) => { if (!extra[id]) extra[id] = { id }; });
+    await borrarDeVerdad("candidatos", ids, "pendiente", extra);
+    const limpia = sinBorrados("candidatos", candidatosRef.current || []);
+    candidatosRef.current = limpia; setCandidatos(limpia);
+  }, []);
+  const textoHoja = (r) => (r.ok
+    ? tr("{f} fila(s) de la hoja", { f: r.filas })
+    : tr("la hoja todavía no ({error}); se vuelve a intentar sola cada minuto mientras el CRM del líder esté abierto", { error: r.error }));
   const deshacerImportacion = useCallback(async () => {
     const obj = objetivoDeshacer;
-    if (!obj) return;
-    // Si justo se está mandando algo a la hoja, se espera a que termine (máx. 20 s).
-    for (let i = 0; i < 40 && enviandoSheetsRef.current; i++) await new Promise((r) => setTimeout(r, 500));
-    if (enviandoSheetsRef.current) { setEstadoSheets({ ok: false, texto: tr("Se está mandando algo a Google Sheets. Espera unos segundos y vuelve a deshacer.") }); return; }
-    enviandoSheetsRef.current = true; // nadie manda a la hoja mientras se deshace
+    if (!obj || trabajandoDeshacer) return;
+    setTrabajandoDeshacer(true);
+    setAvisoDeshacer({ ok: true, texto: tr("Deshaciendo…") });
     try {
-      const ids = new Set(obj.ids);
-      const lista = candidatosRef.current || [];
-      const enHoja = lista.filter((c) => ids.has(c.id) && !c.sheetsPendiente && Number(c.sheetsN) > 0);
-      const sinNumero = lista.filter((c) => ids.has(c.id) && !c.sheetsPendiente && !(Number(c.sheetsN) > 0)).length;
-      if (enHoja.length) {
-        const cfg = await fetchData(k("sheets_config"));
-        const url = cfg && cfg.url;
-        if (!url) throw new Error(tr("no hay enlace de Google Sheets"));
-        const resp = await fetch(url, { method: "POST", body: JSON.stringify({ accion: "borrar", filas: enHoja.map((c) => ({ n: Number(c.sheetsN), telefono: c.sheetsTel || "" })) }) });
-        const datos = await resp.json();
-        // Un script viejo no sabe borrar: no se deshace nada para que la app y la hoja no queden distintas.
-        if (!datos || !datos.ok || !Array.isArray(datos.borrados)) throw new Error((datos && datos.error) || tr("el script de la hoja no sabe borrar todavía: pega el Codigo.gs nuevo y publica una nueva versión"));
-      }
-      updateCandidatos(lista.filter((c) => !ids.has(c.id)), obj.ids); // borrar de verdad, no solo esconder
+      // 1) La app: se borran para todos (aunque otros tengan la app abierta) y el turno vuelve atrás.
+      await borrarContactosYFilas(obj.ids);
       if (obj.punteroAntes !== undefined && obj.punteroAntes !== null) updatePuntero(obj.punteroAntes);
-      if (obj.desdeHistorial) guardarHistorialImport(historialImport.slice(0, -1));
-      setEstadoSheets({ ok: true, texto: tr("Importación deshecha: {n} contacto(s) fuera de la app y {h} fila(s) borradas de la hoja.", { n: obj.ids.length, h: enHoja.length }) + (sinNumero ? " " + tr("{s} ya estaban en la hoja desde antes de esta versión: esas filas no se tocaron.", { s: sinNumero }) : "") });
+      if (obj.desdeHistorial) guardarHistorialImport(historialImport.filter((_, i) => i !== obj.indiceHistorial));
+      // 2) La hoja: Alejandro y la pestaña de cada agente.
+      const r = await borrarPendientesEnSheets();
+      setAvisoDeshacer({ ok: r.ok, texto: tr("Deshecho: {n} contacto(s) de la app y {hoja}.", { n: obj.ids.length, hoja: textoHoja(r) }) });
     } catch (e) {
-      setEstadoSheets({ ok: false, texto: tr("No se deshizo nada ({error}).", { error: String((e && e.message) || e) }) });
+      setAvisoDeshacer({ ok: false, texto: tr("No se pudo deshacer: la base de datos no respondió ({error}). No se borró nada. Revisa el internet y vuelve a intentar.", { error: String((e && e.message) || e) }) });
     } finally {
-      enviandoSheetsRef.current = false;
+      setTrabajandoDeshacer(false);
     }
-  }, [objetivoDeshacer, historialImport, updateCandidatos, updatePuntero, guardarHistorialImport]);
+  }, [objetivoDeshacer, trabajandoDeshacer, historialImport, borrarContactosYFilas, updatePuntero, guardarHistorialImport, borrarPendientesEnSheets]);
+  // ===== Reiniciar el día (solo el líder) =====
+  // Quita de la app y de la hoja TODO lo importado hoy, y deja el turno en quien elija el líder (por
+  // defecto, quien recibió el primer contacto de hoy: así estaba el reparto al terminar ayer).
+  const importadosHoy = useMemo(() => {
+    const hoy = todayStr();
+    return (candidatos || []).filter((c) => c && c.loteId && !c.agregadoManual && diaDeContacto(c) === hoy);
+  }, [candidatos]);
+  const contarFilasHoy = useCallback(async () => {
+    const cfg = await fetchData(k("sheets_config"));
+    const url = cfg && cfg.url;
+    if (!url) return { ok: false, error: tr("no hay enlace de Google Sheets") };
+    try {
+      const resp = await fetch(url, { method: "POST", body: JSON.stringify({ accion: "contarDia", fecha: todayStr() }) });
+      const datos = await resp.json();
+      if (!datos || !datos.ok) throw new Error((datos && datos.error) || tr("la hoja no contestó"));
+      if (!(Number(datos.version) >= 3)) throw new Error(tr("el script de la hoja es viejo: falta pegar el Codigo.gs nuevo"));
+      return { ok: true, filas: Number(datos.filas) || 0 };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }, []);
+  const reiniciarDia = useCallback(async (agenteSiguiente) => {
+    if (trabajandoDeshacer) return;
+    setTrabajandoDeshacer(true);
+    setAvisoDeshacer({ ok: true, texto: tr("Reiniciando el día…") });
+    try {
+      const hoy = todayStr();
+      const ids = importadosHoy.map((c) => c.id);
+      if (ids.length) await borrarContactosYFilas(ids);
+      const p = punteroParaEmpezarCon(agenteSiguiente, ordenAsignacion((usersRef.current || []).filter((u) => !u.desactivado)));
+      if (p !== null) updatePuntero(p);
+      guardarHistorialImport(historialImport.filter((h) => h && fechaLocal(h.ts) !== hoy));
+      // La hoja: todas las filas con la fecha de hoy (también las viejas sin id) y lo pendiente por id.
+      let r;
+      if (!(await tomarTurnoSheets())) r = { ok: false, error: tr("la hoja está ocupada con otro envío") };
+      else {
+        try {
+          const cfg = await fetchData(k("sheets_config"));
+          const url = cfg && cfg.url;
+          if (!url) throw new Error(tr("no hay enlace de Google Sheets"));
+          const resp = await fetch(url, { method: "POST", body: JSON.stringify({ accion: "borrarDia", fecha: hoy }) });
+          const datos = await resp.json();
+          if (!datos || !datos.ok) throw new Error((datos && datos.error) || tr("la hoja no contestó"));
+          if (!(Number(datos.version) >= 3)) throw new Error(tr("el script de la hoja es viejo: falta pegar el Codigo.gs nuevo"));
+          const extra = await borrarPendientesEnSheets(true);
+          r = { ok: true, filas: (Number(datos.filas) || 0) + (extra.ok ? extra.filas : 0) };
+        } catch (e) {
+          r = { ok: false, error: String((e && e.message) || e) };
+        } finally {
+          enviandoSheetsRef.current = false;
+        }
+      }
+      setAvisoDeshacer({ ok: r.ok, texto: tr("Día reiniciado: {n} contacto(s) fuera de la app y {hoja}. El próximo contacto es para {agente}.", { n: ids.length, hoja: textoHoja(r), agente: nombreUsuarioPorId(agenteSiguiente, usersRef.current || []) }) });
+    } catch (e) {
+      setAvisoDeshacer({ ok: false, texto: tr("No se pudo reiniciar: la base de datos no respondió ({error}). Revisa el internet y vuelve a intentar.", { error: String((e && e.message) || e) }) });
+    } finally {
+      setTrabajandoDeshacer(false);
+    }
+  }, [trabajandoDeshacer, importadosHoy, historialImport, borrarContactosYFilas, updatePuntero, guardarHistorialImport, tomarTurnoSheets, borrarPendientesEnSheets]);
   const updateTareas = useCallback((next) => {
     escribirLista("tareas", tareasRef.current, next); tareasRef.current = next; setTareas(next);
   }, []);
@@ -10166,6 +10412,8 @@ export default function LaCupula() {
             candidatos={candidatos} onUpdateCandidatos={updateCandidatos} puntero={puntero} onUpdatePuntero={updatePuntero}
             usuarios={usuariosActivos} asistenciaHoy={asistencia[todayStr()] || null}
             ultimaImportacion={objetivoDeshacer}
+            avisoDeshacer={avisoDeshacer} trabajandoDeshacer={trabajandoDeshacer}
+            importadosHoy={importadosHoy} onContarFilasHoy={contarFilasHoy} onReiniciarDia={reiniciarDia}
             onImportado={(ids, punteroAntes) => guardarHistorialImport([...historialImport, { ids, punteroAntes, ts: Date.now() }].slice(-15))}
             onEnviarASheets={enviarPendientesASheets}
             estadoSheets={estadoSheets}
