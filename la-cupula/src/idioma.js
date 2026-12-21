@@ -404,6 +404,18 @@ export const TEXTOS_PT = {
   "hoja": "planilha",
   "Editar": "Editar",
   "Restaurar": "Restaurar",
+  // Corregir el reparto de hoy
+  "Listo: {n} contacto(s) agregado(s) y {c} cambiaron de agente. El próximo contacto es para {a}. En la hoja, el nuevo llega solo; los que cambiaron de agente hay que moverlos de pestaña.": "Pronto: {n} contato(s) adicionado(s) e {c} mudaram de agente. O próximo contato é para {a}. Na planilha, o novo chega sozinho; os que mudaram de agente precisam ser movidos de aba.",
+  "¿Faltó un mensaje de Telegram al importar hoy? Pégalo aquí y elige después de quién iba: entra en su turno y la rueda se corrige desde ahí.": "Faltou uma mensagem do Telegram ao importar hoje? Cole aqui e escolha depois de quem ela vinha: entra na vez dela e a roda se corrige a partir dali.",
+  "Corregir el reparto de hoy": "Corrigir a distribuição de hoje",
+  "Pega aquí el mensaje que faltó (tal cual sale en Telegram)": "Cole aqui a mensagem que faltou (como aparece no Telegram)",
+  "Iba justo después de:": "Vinha logo depois de:",
+  "Elige el contacto": "Escolha o contato",
+  "Ver cambios": "Ver mudanças",
+  "Entra: #{n} {nombre} → {a}": "Entra: #{n} {nombre} → {a}",
+  "Cambian de agente: {c}. De esos, {t} ya tenían llamada, marca o comentario (se van con el contacto). El próximo contacto será para {a}.": "Mudam de agente: {c}. Desses, {t} já tinham ligação, marca ou comentário (vão junto com o contato). O próximo contato será para {a}.",
+  "ya trabajado": "já trabalhado",
+  "Aplicar corrección": "Aplicar correção",
 };
 
 export function tr(texto, vars) {

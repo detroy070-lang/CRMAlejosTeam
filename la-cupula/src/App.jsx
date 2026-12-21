@@ -590,6 +590,17 @@ function buscarTelefono(texto) {
   }
   return "";
 }
+// El primer número de 7 dígitos o más de una línea, aunque no sea un teléfono creíble (16 dígitos,
+// letras pegadas...). Nunca una fecha. "" si no hay.
+function numeroRaro(texto) {
+  const m = String(texto == null ? "" : texto).match(/\+?\d[\d\s().-]{5,}\d/g) || [];
+  for (const cand of m) {
+    const t = cand.trim();
+    if (tieneFormaDeFecha(t)) continue;
+    if (t.replace(/\D/g, "").length >= 7) return t;
+  }
+  return "";
+}
 // Años cumplidos a la fecha "hoy". "" si no se entiende o la edad no tiene sentido.
 function edadDesdeFecha(texto, hoy = new Date()) {
   const f = leerFechaNacimiento(texto, hoy);
@@ -695,6 +706,9 @@ function parseMensajeIndividual(bloqueOriginal) {
   let nombre = "";
   let telefonoMovil = "";
   let telefonoOtro = "";
+  // Número que está en la línea del teléfono pero no parece válido (por ejemplo 16 dígitos): igual
+  // entra, tal cual, marcado para revisarlo a mano (regla de Daniel: se importan todos).
+  let telefonoRaro = "";
   let idiomas = "";
   let experienciaValor = "";
   let experienciaEncontrada = false;
@@ -722,10 +736,12 @@ function parseMensajeIndividual(bloqueOriginal) {
     } else if (lower.includes("мобільн") || lower.includes("móvil") || lower.includes("movil") || lower.includes("celular")) {
       const tel = buscarTelefono(valor || linea);
       if (tel) telefonoMovil = tel;
+      else if (!telefonoRaro) telefonoRaro = numeroRaro(valor || linea);
     } else if (lower.includes("вотс") || lower.includes("телеграм") || lower.includes("whatsapp") || lower.includes("telegram")) {
       // "Актуальний номер Telegram/WhatsApp : Wpp 3207517478" (o "@usuario"). Solo se usa si no hay Мобільний.
       const tel = buscarTelefono(valor || linea);
       if (tel) telefonoOtro = tel;
+      else if (!telefonoRaro && numeroRaro(valor || linea)) telefonoRaro = numeroRaro(valor || linea);
       else if (!contactoTelegram) { const h = (valor || linea).match(/@[A-Za-z][\w.]{3,31}/); if (h) contactoTelegram = h[0]; }
     } else if (!idiomas && (lower.includes("мов") || lower.includes("idioma"))) {
       idiomas = valor;
@@ -747,7 +763,8 @@ function parseMensajeIndividual(bloqueOriginal) {
 
   // Teléfono: prioriza el que trae indicativo completo (Móvil/Мобільний), y si no hay,
   // usa el de WhatsApp/Telegram o cualquier número largo que aparezca en el mensaje.
-  let telefono = (telefonoMovil || telefonoOtro || contactoTelegram || "").replace(/\s{2,}/g, " ").trim();
+  let telefono = (telefonoMovil || telefonoOtro || contactoTelegram || telefonoRaro || "").replace(/\s{2,}/g, " ").trim();
+  const conNumeroRaro = !!telefono && telefono === telefonoRaro.replace(/\s{2,}/g, " ").trim();
   if (!telefono) {
     // La línea de la fecha de nacimiento se salta: "12.03.1995" también parece un número.
     const sinFecha = lineas.filter((l) => !lineasFecha.has(l)).join("\n");
@@ -794,6 +811,7 @@ function parseMensajeIndividual(bloqueOriginal) {
     sinNumero && `Mensaje sin número claro: ${resumenMensaje(bloque)}`,
   ].filter(Boolean).join(" · ");
   if (sinNumero) revisar = [revisar, "No tiene un número de teléfono claro. Escríbelo a mano."].filter(Boolean).join(" ");
+  if (conNumeroRaro) revisar = [revisar, `El número no parece válido (${telefono.replace(/\D/g, "").length} dígitos). Entra igual; revísalo a mano.`].filter(Boolean).join(" ");
 
   return { nombre, telefono, pais, idiomas, experiencia, ...(notas ? { notas } : {}), ...(revisar ? { revisar } : {}) };
 }
@@ -1938,6 +1956,54 @@ function numerosParaImportacion(candidatos, borradores, loteId, nombreDeAgente =
   // En el orden de la rueda (el orden de los borradores), igual que llegan a la hoja.
   return (borradores || []).map((b, k) => ({ numeroDia: previa.ultimoNumero + k + 1, tandaDia }));
 }
+// "Corregir el reparto del día": cuando un mensaje de Telegram no entró al importar (por ejemplo un
+// número de 16 dígitos), la rueda quedó corrida un puesto desde ahí. Esto mete el/los contactos que
+// faltaron justo después de "despuesDeId" y vuelve a repartir, en el orden de la rueda, a todos los que
+// llegaron ese día después de ese punto (también en tandas siguientes). Cada contacto se queda con sus
+// marcas, notas y comentarios; solo cambia de agente. El número del día (#) también corre.
+// nuevos: [{ nombre, telefono, ... }] (como sale de analizarMensajesTelegram).
+// orden: ids de agentes en el orden del reparto; asistencia: { id: true } de los presentes ese día
+// (vacía = todos). Devuelve { ok, lista, nuevosIds, cambios: [{ id, nombre, numero, de, a, trabajado }],
+// nuevoPuntero } o { ok: false, error }. No cambia la lista original.
+function corregirRepartoDelDia(candidatos, dia, despuesDeId, nuevos, orden, asistencia, crear) {
+  const delDia = (candidatos || []).filter((c) => c && c.loteId && !c.agregadoManual && diaDeContacto(c) === dia);
+  const numeracion = numeracionDelDia(candidatos, dia);
+  const num = (c) => (numeracion.porId[c.id] || {}).numero || 0;
+  const ordenados = [...delDia].sort((a, b) => num(a) - num(b));
+  const k = ordenados.findIndex((c) => c.id === despuesDeId);
+  if (k < 0) return { ok: false, error: "No encontré ese contacto en el día." };
+  if (!nuevos || nuevos.length === 0) return { ok: false, error: "No hay contactos para agregar." };
+  const lista = orden || [];
+  const presente = (id) => !asistencia || Object.keys(asistencia).length === 0 || !!asistencia[id];
+  let p = lista.indexOf(ordenados[k].agenteId);
+  if (p < 0) return { ok: false, error: "El agente de ese contacto ya no está en el reparto." };
+  const siguiente = () => {
+    for (let v = 0; v < lista.length; v++) {
+      p = (p + 1) % lista.length;
+      if (presente(lista[p])) return lista[p];
+    }
+    return null;
+  };
+  const base = ordenados[k];
+  const numeroBase = num(base);
+  const creados = nuevos.map((b, i) => crear({ ...b, agenteId: siguiente() }, i, {
+    numeroDia: numeroBase + i + 1, tandaDia: base.tandaDia, loteId: base.loteId, loteHora: base.loteHora, fecha: base.fecha,
+  }));
+  if (creados.some((c) => !c.agenteId)) return { ok: false, error: "No hay agentes presentes para repartir." };
+  const cambios = [];
+  const cambiados = {};
+  ordenados.slice(k + 1).forEach((c) => {
+    const a = siguiente();
+    const actualizado = { ...c, numeroDia: num(c) + creados.length };
+    if (a !== c.agenteId) {
+      actualizado.agenteId = a;
+      cambios.push({ id: c.id, nombre: c.nombre, numero: num(c) + creados.length, de: c.agenteId, a, trabajado: !!(c.llamado || c.contestado || c.noInteresado || (c.comentarios || []).some((m) => m.autorId !== "importacion")) });
+    }
+    cambiados[c.id] = actualizado;
+  });
+  const resultado = [...creados, ...(candidatos || []).map((c) => (c && cambiados[c.id]) || c)];
+  return { ok: true, lista: resultado, nuevosIds: creados.map((c) => c.id), cambios, nuevoPuntero: (p + 1) % lista.length };
+}
 // ===== Fin numeración del día =====
 
 // ===== Totales de Tráfico (lógica) =====
@@ -2647,9 +2713,53 @@ function separarRepetidos(filas, candidatos) {
 }
 // ===== Fin importar tabla (lógica) =====
 
+// Un contacto nuevo de Importar (Telegram o tabla), con todos sus campos en cero. Lo usan Importar y
+// "Corregir el reparto del día", así los dos crean contactos iguales.
+function nuevoContactoImportado(b, i, { aSheets = true, numeroDia, tandaDia, loteId, loteHora, fecha, agenteId } = {}) {
+  return {
+    id: "c" + Date.now() + "_" + i,
+    ...(aSheets ? { sheetsPendiente: true } : {}),
+    numeroDia,
+    tandaDia,
+    nombre: b.nombre || "Sin nombre",
+    telefono: b.telefono,
+    pais: b.pais || "",
+    idiomas: b.idiomas || "",
+    experiencia: b.experiencia || "",
+    agenteId: agenteId || b.agenteId,
+    fecha: fecha || todayStr(),
+    loteId,
+    loteHora,
+    estadoLlamada: null,
+    resultado: null,
+    aprobadoLider: null,
+    llamado: false,
+    contestado: false,
+    noInteresado: false,
+    intento1: false,
+    intento2: false,
+    intento3: false,
+    eliminado: false,
+    desechado: false,
+    archivos: [],
+    enviadoEntrevista: false,
+    entrevistaAprobada: false,
+    documentosAprobados: false,
+    poligrafoAprobado: false,
+    enviadoAAgente: false,
+    fechaInicio: null,
+    // Lo que traía el mensaje o la hoja (edad, ciudad, información) queda como primer comentario.
+    comentarios: b.notas ? [{ id: "cm" + Date.now() + "_" + i, autorId: "importacion", autorNombre: b.fuente || "Importación", autorRol: "lider", texto: b.notas, ts: Date.now() }] : [],
+    documentos: [],
+    ...(b.fuente ? { fuente: b.fuente } : {}),
+  };
+}
+
 function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpdatePuntero, usuarios, asistenciaHoy: asistenciaHoyMarcada, ultimaImportacion, onImportado, onDeshacerImportacion, onEnviarASheets, estadoSheets, avisoDeshacer, trabajandoDeshacer, importadosHoy, onContarFilasHoy, onReiniciarDia }) {
   // "Reiniciar el día": null = cerrado; { contando } mientras pregunta a la hoja; luego { filas, error, agente }.
   const [reinicio, setReinicio] = useState(null);
+  // "Corregir el reparto de hoy": { despuesDeId, texto, vista: resultado de corregirRepartoDelDia, aviso }.
+  const [correccion, setCorreccion] = useState(null);
   // Quien tiene el reparto pausado (Usuarios) cuenta como ausente para el reparto.
   const asistenciaHoy = asistenciaParaReparto(asistenciaHoyMarcada, usuarios);
   const [texto, setTexto] = useState("");
@@ -2780,43 +2890,7 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
     // desde una hoja ya está en una hoja, por eso no se manda).
     // Regla de Daniel: todo lo que entra se manda a la hoja, venga de Telegram o de una tabla.
     const aSheets = true;
-    const nuevos = borradores.map((b, i) => ({
-      id: "c" + Date.now() + "_" + i,
-      ...(aSheets ? { sheetsPendiente: true } : {}),
-      numeroDia: numeros[i].numeroDia,
-      tandaDia: numeros[i].tandaDia,
-      nombre: b.nombre || "Sin nombre",
-      telefono: b.telefono,
-      pais: b.pais || "",
-      idiomas: b.idiomas || "",
-      experiencia: b.experiencia || "",
-      agenteId: b.agenteId,
-      fecha: todayStr(),
-      loteId,
-      loteHora,
-      estadoLlamada: null,
-      resultado: null,
-      aprobadoLider: null,
-      llamado: false,
-      contestado: false,
-      noInteresado: false,
-      intento1: false,
-      intento2: false,
-      intento3: false,
-      eliminado: false,
-      desechado: false,
-      archivos: [],
-      enviadoEntrevista: false,
-      entrevistaAprobada: false,
-      documentosAprobados: false,
-      poligrafoAprobado: false,
-      enviadoAAgente: false,
-      fechaInicio: null,
-      // Lo que traía la hoja (edad, ciudad, información) queda como primer comentario.
-      comentarios: b.notas ? [{ id: "cm" + Date.now() + "_" + i, autorId: "importacion", autorNombre: b.fuente || "Importación", autorRol: "lider", texto: b.notas, ts: Date.now() }] : [],
-      documentos: [],
-      ...(b.fuente ? { fuente: b.fuente } : {}),
-    }));
+    const nuevos = borradores.map((b, i) => nuevoContactoImportado(b, i, { aSheets, numeroDia: numeros[i].numeroDia, tandaDia: numeros[i].tandaDia, loteId, loteHora }));
     onUpdateCandidatos([...nuevos, ...candidatos]);
     const { nuevoPuntero } = calcularSiguientesAsignaciones(borradores.length, puntero, asistenciaHoy, ORDEN_ASIGNACION);
     onUpdatePuntero(nuevoPuntero);
@@ -2908,6 +2982,79 @@ function ImportarContactosView({ candidatos, onUpdateCandidatos, puntero, onUpda
         )}
         {avisoDeshacer && <div style={{ fontFamily: FONT_MONO, fontSize: 12, marginTop: 10, color: avisoDeshacer.ok ? COLORS.neonSuccess : COLORS.neonRed }}>{avisoDeshacer.texto}</div>}
       </Card>
+      {importadosHoy && importadosHoy.length > 0 && (() => {
+        // Corregir el reparto de hoy: un mensaje que no entró al importar se mete en su lugar y la rueda
+        // se vuelve a repartir desde ahí. Primero se ven los cambios; nada se guarda sin "Aplicar".
+        const hoy = todayStr();
+        const numeracionHoy = numeracionDelDia(candidatos, hoy, nombreDe);
+        const numHoy = (c) => (numeracionHoy.porId[c.id] || {}).numero || 0;
+        const delDia = [...importadosHoy].sort((a, b) => numHoy(a) - numHoy(b));
+        const ver = () => {
+          const { contactos } = analizarMensajesTelegram(correccion.texto || "");
+          const r = corregirRepartoDelDia(candidatos, hoy, correccion.despuesDeId, contactos, ORDEN_ASIGNACION, asistenciaHoy, nuevoContactoImportado);
+          setCorreccion((x) => ({ ...x, vista: r.ok ? r : null, aviso: r.ok ? "" : r.error }));
+        };
+        const aplicar = () => {
+          const r = correccion.vista;
+          if (!r) return;
+          onUpdateCandidatos(r.lista);
+          onUpdatePuntero(r.nuevoPuntero);
+          setTimeout(() => onEnviarASheets(), 0);
+          setCorreccion({ cerrado: true, aviso: tr("Listo: {n} contacto(s) agregado(s) y {c} cambiaron de agente. El próximo contacto es para {a}. En la hoja, el nuevo llega solo; los que cambiaron de agente hay que moverlos de pestaña.", { n: r.nuevosIds.length, c: r.cambios.length, a: nombreDe(ORDEN_ASIGNACION[r.nuevoPuntero]) }) });
+        };
+        return (
+          <Card style={{ marginBottom: 16 }}>
+            <CornerFrame color={COLORS.neonAmber} size={12} thickness={2} />
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+              <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: COLORS.textMuted, maxWidth: 560 }}>
+                {tr("¿Faltó un mensaje de Telegram al importar hoy? Pégalo aquí y elige después de quién iba: entra en su turno y la rueda se corrige desde ahí.")}
+              </div>
+              {(!correccion || correccion.cerrado) && (
+                <NeonButton small onClick={() => setCorreccion({ despuesDeId: "", texto: "", vista: null, aviso: "" })}>{tr("Corregir el reparto de hoy")}</NeonButton>
+              )}
+            </div>
+            {correccion && !correccion.cerrado && (
+              <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${COLORS.steel}`, fontFamily: FONT_MONO, fontSize: 12, color: COLORS.white }}>
+                <textarea value={correccion.texto} onChange={(e) => setCorreccion((x) => ({ ...x, texto: e.target.value, vista: null }))}
+                  placeholder={tr("Pega aquí el mensaje que faltó (tal cual sale en Telegram)")} rows={5}
+                  style={{ width: "100%", boxSizing: "border-box", background: COLORS.bgPanelAlt, color: COLORS.white, border: `1px solid ${COLORS.steel}`, padding: 8, fontFamily: FONT_MONO, fontSize: 12, marginBottom: 8 }} />
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+                  <label htmlFor="correccion-despues" style={{ color: COLORS.textMuted }}>{tr("Iba justo después de:")}</label>
+                  <select id="correccion-despues" value={correccion.despuesDeId} onChange={(e) => setCorreccion((x) => ({ ...x, despuesDeId: e.target.value, vista: null }))}
+                    style={{ background: COLORS.bgPanelAlt, color: COLORS.white, border: `1px solid ${COLORS.steel}`, padding: "4px 8px", fontFamily: FONT_BODY, maxWidth: 320 }}>
+                    <option value="">{tr("Elige el contacto")}</option>
+                    {delDia.map((c) => <option key={c.id} value={c.id}>{"#" + numHoy(c) + " " + c.nombre + " · " + nombreDe(c.agenteId)}</option>)}
+                  </select>
+                  <NeonButton small disabled={!correccion.despuesDeId || !String(correccion.texto || "").trim()} onClick={ver}>{tr("Ver cambios")}</NeonButton>
+                  <NeonButton small onClick={() => setCorreccion(null)}>{tr("Cancelar")}</NeonButton>
+                </div>
+                {correccion.vista && (() => {
+                  const r = correccion.vista;
+                  const porId = {};
+                  r.lista.forEach((c) => { porId[c.id] = c; });
+                  const trabajados = r.cambios.filter((c) => c.trabajado).length;
+                  return (
+                    <div>
+                      <div style={{ marginBottom: 6 }}>
+                        {r.nuevosIds.map((id) => <div key={id}>{tr("Entra: #{n} {nombre} → {a}", { n: porId[id].numeroDia, nombre: porId[id].nombre, a: nombreDe(porId[id].agenteId) })}</div>)}
+                      </div>
+                      <div style={{ marginBottom: 6, color: COLORS.neonAmber }}>
+                        {tr("Cambian de agente: {c}. De esos, {t} ya tenían llamada, marca o comentario (se van con el contacto). El próximo contacto será para {a}.", { c: r.cambios.length, t: trabajados, a: nombreDe(ORDEN_ASIGNACION[r.nuevoPuntero]) })}
+                      </div>
+                      <div style={{ maxHeight: 220, overflowY: "auto", border: `1px solid ${COLORS.steel}`, padding: 6, marginBottom: 8 }}>
+                        {r.cambios.map((c) => <div key={c.id}>{"#" + c.numero + " " + c.nombre + ": " + nombreDe(c.de) + " → " + nombreDe(c.a) + (c.trabajado ? " · " + tr("ya trabajado") : "")}</div>)}
+                      </div>
+                      <NeonButton small active onClick={aplicar}>{tr("Aplicar corrección")}</NeonButton>
+                    </div>
+                  );
+                })()}
+                {correccion.aviso && <div style={{ marginTop: 8, color: COLORS.neonRed }}>{correccion.aviso}</div>}
+              </div>
+            )}
+            {correccion && correccion.cerrado && correccion.aviso && <div style={{ marginTop: 10, color: COLORS.neonSuccess, fontFamily: FONT_MONO, fontSize: 12 }}>{correccion.aviso}</div>}
+          </Card>
+        );
+      })()}
       <Card style={{ marginBottom: 16 }}>
         <CornerFrame color={COLORS.neonSuccess} size={14} thickness={2} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
