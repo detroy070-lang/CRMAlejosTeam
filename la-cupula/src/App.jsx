@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { initializeApp } from "firebase/app";
+import { getAuth, signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { getDatabase, ref as rtdbRef, onValue as rtdbOnValue, set as rtdbSet, onDisconnect as rtdbOnDisconnect, update as rtdbUpdate, get as rtdbGet } from "firebase/database";
 import { io } from "socket.io-client";
 import { IDIOMAS, IDIOMA_STORAGE_KEY, idiomaDeUsuario, fijarIdioma, tr, localeFechas } from "./idioma.js";
 import { prepararAudioParaIA, formatoDuracion } from "./audioIA.js";
+import { credencialesDe, uidPara, armarAccesos, cambiosDeAcceso, depurarAccesos, esSinPermiso } from "./acceso.js";
+import reglasFirebase from "../firebase.rules.json?raw";
 
 // ── Conexión real y compartida a Firebase Realtime Database ──
 const FIREBASE_DB_URL = "https://the-cupule-7cd07-default-rtdb.firebaseio.com";
@@ -17,15 +20,79 @@ const FIREBASE_DB_URL = "https://the-cupule-7cd07-default-rtdb.firebaseio.com";
 // online; esto usa el SDK real de Firebase (mismo mecanismo que usan apps de producción para esto:
 // una sola conexión WebSocket persistente en vez de estar preguntando "¿hay algo nuevo?" cientos de
 // veces por segundo), que es lo que de verdad elimina el retraso de raíz en vez de solo acortarlo.
-const firebaseApp = initializeApp({ databaseURL: FIREBASE_DB_URL });
-const rtdb = getDatabase(firebaseApp);
+let rtdb = null;
+
+// ── Acceso del equipo (ver acceso.js y firebase.rules.json) ──
+// Primero se lee la clave web guardada en "acceso_publico". Si no hay, todo sigue como siempre (sin
+// cuentas). Si hay, se prende Firebase Auth y la base se usa con la cuenta de quien entró.
+let auth = null;
+let claveWeb = null;
+let conexion = null;
+function conectarBase() {
+  if (!conexion) conexion = (async () => {
+    const res = await fetch(`${FIREBASE_DB_URL}/acceso_publico.json`);
+    if (!res.ok) throw new Error(`la base respondió ${res.status}`);
+    const publico = await res.json();
+    claveWeb = (publico && publico.apiKey) || null;
+    const app = initializeApp(claveWeb ? { databaseURL: FIREBASE_DB_URL, apiKey: claveWeb } : { databaseURL: FIREBASE_DB_URL });
+    if (claveWeb) { auth = getAuth(app); await auth.authStateReady(); }
+    rtdb = getDatabase(app);
+  })().catch((e) => { conexion = null; throw e; });
+  return conexion;
+}
+// ¿La base le contesta a alguien que no ha entrado? 200 = abierta; 401/403 = cerrada.
+async function baseAbierta() {
+  const res = await fetch(`${FIREBASE_DB_URL}/${k("puntero")}.json`);
+  if (res.ok) return true;
+  if (res.status === 401 || res.status === 403) return false;
+  throw new Error(`la base respondió ${res.status}`);
+}
+// El acceso de la cuenta que está dentro: { id, rol, activo }, o null si no tiene o se lo quitaron.
+async function miAcceso() {
+  if (!auth || !auth.currentUser) return null;
+  const ruta = rtdbRef(rtdb, `accesos/${auth.currentUser.uid}`);
+  let snap;
+  // Recién entrado, la conexión puede tardar un instante en llevar la cuenta nueva.
+  try { snap = await rtdbGet(ruta); } catch (e) {
+    if (!esSinPermiso(e)) throw e;
+    await new Promise((r) => setTimeout(r, 800));
+    snap = await rtdbGet(ruta);
+  }
+  const a = snap.exists() ? snap.val() : null;
+  return a && a.activo === true ? a : null;
+}
+async function entrarConCuenta(usuario, clave) {
+  const c = await credencialesDe(usuario, clave);
+  await signInWithEmailAndPassword(auth, c.correo, c.clave);
+  return miAcceso();
+}
+async function salirDeLaCuenta() {
+  if (auth && auth.currentUser) await signOut(auth).catch(() => {});
+}
+async function parametroDeCuenta() {
+  if (!auth || !auth.currentUser) return "";
+  return `?auth=${encodeURIComponent(await auth.currentUser.getIdToken())}`;
+}
+// Si la base rechaza algo (acceso quitado, o una pantalla vieja sin cuenta), no se sigue como si se
+// hubiera guardado: se avisa y se recarga para volver a entrar. Máximo una recarga cada 30 segundos.
+const AVISO_ACCESO_KEY = "cupula_aviso_acceso";
+function avisarFallo(e) {
+  if (!claveWeb || !esSinPermiso(e)) return;
+  try {
+    const previo = Number(window.sessionStorage.getItem(`${AVISO_ACCESO_KEY}_ts`)) || 0;
+    if (Date.now() - previo < 30000) return;
+    window.sessionStorage.setItem(`${AVISO_ACCESO_KEY}_ts`, String(Date.now()));
+    window.sessionStorage.setItem(AVISO_ACCESO_KEY, "1");
+  } catch (err) { return; }
+  window.location.reload();
+}
 function rtdbEnviar(ruta, valor) {
   return rtdbSet(rtdbRef(rtdb, ruta), valor).catch(() => {});
 }
 // Se suscribe a una ruta y llama a onCambio(valor) cada vez que cambia, ya (sin esperar el próximo
 // "tick" de nada) — devuelve la función para cancelar la suscripción.
 function rtdbEscuchar(ruta, onCambio) {
-  return rtdbOnValue(rtdbRef(rtdb, ruta), (snap) => onCambio(snap.exists() ? snap.val() : null), () => {});
+  return rtdbOnValue(rtdbRef(rtdb, ruta), (snap) => onCambio(snap.exists() ? snap.val() : null), (e) => avisarFallo(e));
 }
 // Le dice al servidor de Firebase (no al navegador, que puede cerrarse sin avisar) que borre esta
 // ruta apenas detecte que nos desconectamos — así una sala/presencia abandonada de verdad (se cerró
@@ -203,33 +270,27 @@ if (typeof window !== "undefined" && !window.storage) {
   window.storage = {
     async get(key) {
       try {
-        const res = await fetch(`${FIREBASE_DB_URL}/${encodeURIComponent(key)}.json`);
+        const res = await fetch(`${FIREBASE_DB_URL}/${encodeURIComponent(key)}.json${await parametroDeCuenta()}`);
         const data = await res.json();
+        if (!res.ok) throw new Error((data && data.error) || `código ${res.status}`);
         return data !== null ? { key, value: data } : null;
-      } catch (e) { return null; }
+      } catch (e) { avisarFallo(e); throw e; }
     },
     async set(key, value) {
       try {
-        await fetch(`${FIREBASE_DB_URL}/${encodeURIComponent(key)}.json`, {
+        const res = await fetch(`${FIREBASE_DB_URL}/${encodeURIComponent(key)}.json${await parametroDeCuenta()}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(value),
         });
+        if (!res.ok) { const data = await res.json().catch(() => null); throw new Error((data && data.error) || `código ${res.status}`); }
         return { key, value };
-      } catch (e) { return null; }
+      } catch (e) { avisarFallo(e); return null; }
     },
     async delete(key) {
       try {
-        await fetch(`${FIREBASE_DB_URL}/${encodeURIComponent(key)}.json`, { method: "DELETE" });
+        await fetch(`${FIREBASE_DB_URL}/${encodeURIComponent(key)}.json${await parametroDeCuenta()}`, { method: "DELETE" });
         return { key, deleted: true };
-      } catch (e) { return null; }
-    },
-    async list(prefix) {
-      try {
-        const res = await fetch(`${FIREBASE_DB_URL}/.json?shallow=true`);
-        const data = await res.json();
-        const keys = data ? Object.keys(data).filter((k) => !prefix || k.startsWith(prefix)) : [];
-        return { keys };
       } catch (e) { return null; }
     },
   };
@@ -936,11 +997,16 @@ function seedChatMensajes() {
   return [{ id: "m0", autorId: "sistema", autorNombre: "La Cúpula", autorRol: "lider", texto: "Bienvenidos a La Cúpula. Este es el canal general del equipo.", ts: Date.now() - 3600000 }];
 }
 
+// Lee un dato; si la lectura falla, lanza el error (leerDato) en vez de decir "no hay nada". Así un
+// corte de internet o un acceso rechazado nunca hace que se escriban datos de arranque encima.
+async function leerDato(key) {
+  const result = await window.storage.get(key, true);
+  if (!result || !result.value) return null;
+  try { return JSON.parse(result.value); } catch (e) { return null; }
+}
 async function loadOrSeed(key, seedFn) {
-  try {
-    const result = await window.storage.get(key, true);
-    if (result && result.value) return JSON.parse(result.value);
-  } catch (e) {}
+  const guardado = await leerDato(key);
+  if (guardado !== null) return guardado;
   const seeded = seedFn();
   try { await window.storage.set(key, JSON.stringify(seeded), true); } catch (e) {}
   return seeded;
@@ -1062,7 +1128,7 @@ function marcarLapidasHoja(nombre, claves, estado) {
     cambios[clave] = nuevo;
   }
   if (Object.keys(cambios).length === 0) return Promise.resolve();
-  return rtdbUpdate(rtdbRef(rtdb, rutaBorrados(nombre)), cambios).catch(() => {});
+  return rtdbUpdate(rtdbRef(rtdb, rutaBorrados(nombre)), cambios).catch((e) => avisarFallo(e));
 }
 
 function recordarOrden(nombre, valor) {
@@ -1122,7 +1188,7 @@ function escribirLista(nombre, actual, siguiente) {
   // Un nulo para algo que ya no está en la base no hace falta mandarlo, salvo el de una lápida.
   for (const clave of Object.keys(cambios)) if (cambios[clave] === null && !antes.has(clave) && !estaBorrado(nombre, clave)) delete cambios[clave];
   if (Object.keys(cambios).length === 0) return Promise.resolve();
-  return rtdbUpdate(rtdbRef(rtdb, rutaReg(nombre)), cambios).catch(() => {});
+  return rtdbUpdate(rtdbRef(rtdb, rutaReg(nombre)), cambios).catch((e) => avisarFallo(e));
 }
 
 // Igual que escribirLista, pero para objetos por clave (asistencia: una entrada por día).
@@ -1134,15 +1200,14 @@ function escribirObjeto(nombre, actual, siguiente) {
   }
   for (const clave of Object.keys(a)) if (!(clave in s)) cambios[claveSegura(clave)] = null;
   if (Object.keys(cambios).length === 0) return Promise.resolve();
-  return rtdbUpdate(rtdbRef(rtdb, rutaReg(nombre)), cambios).catch(() => {});
+  return rtdbUpdate(rtdbRef(rtdb, rutaReg(nombre)), cambios).catch((e) => avisarFallo(e));
 }
 
 // Primera vez: si la colección por registro está vacía, se copia la lista vieja (o la semilla).
+// Si la lectura falla se lanza el error: copiar la lista vieja encima pisaría los datos de hoy.
 async function cargarLista(nombre, seedFn) {
-  try {
-    const snap = await rtdbGet(rtdbRef(rtdb, rutaReg(nombre)));
-    if (snap.exists()) { recordarOrden(nombre, snap.val()); return sinBorrados(nombre, regALista(nombre, snap.val())); }
-  } catch (e) {}
+  const snap = await rtdbGet(rtdbRef(rtdb, rutaReg(nombre)));
+  if (snap.exists()) { recordarOrden(nombre, snap.val()); return sinBorrados(nombre, regALista(nombre, snap.val())); }
   const vieja = await loadOrSeed(k(nombre), seedFn);
   const lista = Array.isArray(vieja) ? vieja : [];
   const { idDe, orden } = COLECCIONES[nombre];
@@ -1153,10 +1218,8 @@ async function cargarLista(nombre, seedFn) {
   return lista;
 }
 async function cargarObjeto(nombre, seedFn) {
-  try {
-    const snap = await rtdbGet(rtdbRef(rtdb, rutaReg(nombre)));
-    if (snap.exists()) return regAObjeto(snap.val());
-  } catch (e) {}
+  const snap = await rtdbGet(rtdbRef(rtdb, rutaReg(nombre)));
+  if (snap.exists()) return regAObjeto(snap.val());
   const viejo = await loadOrSeed(k(nombre), seedFn);
   const obj = viejo && typeof viejo === "object" ? viejo : {};
   const todo = {};
@@ -1449,17 +1512,26 @@ function EpicDome({ height = 130 }) {
   );
 }
 
-function LoginScreen({ users, onLogin }) {
+function LoginScreen({ users, onLogin, onEntrar, aviso }) {
   const [usuario, setUsuario] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(aviso || "");
   const [scanning, setScanning] = useState(false);
   const [status, setStatus] = useState("");
   const isMobile = useIsMobile();
   const titulo = "LA CÚPULA".split("");
 
+  // Con la base cerrada no hay lista de usuarios antes de entrar: quien decide es Firebase.
+  const entrarSeguro = async () => {
+    setScanning(true); setStatus(tr("ESCANEANDO IDENTIDAD...")); setError("");
+    const fallo = await onEntrar(usuario, password);
+    if (!fallo) return; // la app carga los datos y muestra la pantalla de inicio
+    setScanning(false); setStatus(""); setError(fallo);
+  };
+
   const submit = () => {
     if (!usuario.trim() || !password.trim()) { setError(tr("Ingresa usuario y contraseña.")); return; }
+    if (onEntrar) { if (!scanning) entrarSeguro(); return; }
     // Las contraseñas las crea el líder en la sección "Usuarios" y viven en la base de datos, no en el código.
     const found = users.find((u) => !u.desactivado && u.password && u.usuario.toLowerCase() === usuario.trim().toLowerCase() && u.password === password);
     setScanning(true); setStatus(tr("ESCANEANDO IDENTIDAD...")); setError("");
@@ -9918,7 +9990,98 @@ function ChatView({ user, mensajes, mensajesArchivo, chatConfig, onEnviar, onCam
 
 // ── Usuarios (solo líder): aquí el líder crea los usuarios y contraseñas que entrega a su equipo.
 // No usa correo: cada persona entra con el usuario y la contraseña que se le asignen aquí.
+// ── Acceso seguro (solo líder) ── Tres pasos: crear las cuentas del equipo, cerrar la base con las
+// reglas y quitar las contraseñas que quedaban guardadas en la lista. Ver acceso.js.
+function AccesoSeguroPanel({ usuarios, yo, accesos }) {
+  const [clave, setClave] = useState("");
+  const [abierta, setAbierta] = useState(null); // null = comprobando
+  const [trabajando, setTrabajando] = useState(false);
+  const [aviso, setAviso] = useState(null); // { ok, texto }
+  const [copiado, setCopiado] = useState(false);
+  const comprobar = useCallback(() => {
+    setAbierta(null);
+    baseAbierta().then(setAbierta).catch(() => setAviso({ ok: false, texto: "No se pudo comprobar. Revisa el internet." }));
+  }, []);
+  useEffect(() => { comprobar(); }, [comprobar]);
+  const hacer = async (tarea) => {
+    if (trabajando) return;
+    setTrabajando(true); setAviso({ ok: true, texto: "Trabajando… no cierres esta página." });
+    try { const texto = await tarea(); if (texto) setAviso({ ok: true, texto }); } catch (e) {
+      setAviso({ ok: false, texto: String((e && e.message) || e) });
+    } finally { setTrabajando(false); }
+  };
+  const crear = () => hacer(async () => {
+    const apiKey = clave.trim();
+    if (!apiKey) throw new Error("Pega primero la clave web de Firebase.");
+    if (!yo.password) throw new Error("Tu usuario no tiene contraseña. Ponte una antes de seguir.");
+    const { accesos: nuevos } = await armarAccesos(apiKey, usuarios);
+    if (!Object.values(nuevos).some((a) => a.id === yo.id && a.rol === "lider" && a.activo)) throw new Error("No se creó tu acceso de líder. No se cambió nada.");
+    await rtdbSet(rtdbRef(rtdb, "accesos"), nuevos);
+    await rtdbSet(rtdbRef(rtdb, "acceso_publico"), { apiKey });
+    window.location.reload();
+  });
+  const terminar = () => hacer(async () => {
+    if (await baseAbierta()) { setAbierta(true); throw new Error("La base sigue abierta: primero publica las reglas."); }
+    const { accesos: esperados } = await armarAccesos(claveWeb, usuarios);
+    const actuales = (await rtdbGet(rtdbRef(rtdb, "accesos"))).val() || {};
+    const cambios = depurarAccesos(actuales, esperados, usuarios);
+    if (cambios[auth.currentUser.uid] === null) throw new Error("Tu contraseña cambió. Sal, vuelve a entrar y repite este paso.");
+    if (Object.keys(cambios).length) await rtdbUpdate(rtdbRef(rtdb, "accesos"), cambios);
+    await escribirLista("users", usuarios, usuarios.map((u) => ({ ...u, password: null })));
+    await window.storage.delete(k("users")); // la lista vieja, anterior al guardado por registro
+    return "Listo: ya no hay contraseñas guardadas en la base.";
+  });
+  const conAcceso = new Set(Object.values(accesos || {}).filter((a) => a && a.activo).map((a) => a.id));
+  const faltan = usuarios.filter((u) => !u.desactivado && !conAcceso.has(u.id)).map((u) => u.nombre);
+  const quedanClaves = usuarios.some((u) => u.password);
+  const texto = { color: COLORS.white, fontSize: 14, lineHeight: 1.5, marginBottom: 10 };
+  return (
+    <Card>
+      <div style={{ color: COLORS.white, fontWeight: 700, marginBottom: 10 }}>
+        Acceso seguro · {abierta === null ? "comprobando…" : abierta ? "la base está ABIERTA" : "la base está cerrada"}
+      </div>
+      {!claveWeb && (
+        <>
+          <div style={texto}>Paso 1. Pega la clave web de Firebase y crea los accesos. Cada persona sigue con su usuario y contraseña de hoy.</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            <input value={clave} onChange={(e) => setClave(e.target.value)} placeholder="Clave web de Firebase" style={{
+              background: COLORS.bgBase, border: `1px solid ${COLORS.steel}`, borderRadius: 4, color: COLORS.white,
+              padding: "8px 10px", fontFamily: FONT_BODY, fontSize: 14, minWidth: 0, flex: "1 1 220px",
+            }} />
+            <NeonButton active onClick={crear}>Crear accesos del equipo</NeonButton>
+          </div>
+        </>
+      )}
+      {claveWeb && <div style={texto}>Con acceso: {conAcceso.size}.{faltan.length ? ` Sin acceso: ${faltan.join(", ")} (ponles contraseña abajo).` : " Todo el equipo activo tiene el suyo."}</div>}
+      {claveWeb && abierta && (
+        <>
+          <div style={texto}>Paso 2. En Firebase, Realtime Database, Reglas: borra lo que hay, pega este texto y publica. Después aprieta "Comprobar".</div>
+          <textarea readOnly value={reglasFirebase} onFocus={(e) => e.target.select()} style={{ width: "100%", height: 120, background: COLORS.bgBase, color: COLORS.textMuted, border: `1px solid ${COLORS.steel}`, fontFamily: FONT_MONO, fontSize: 11 }} />
+          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+            <NeonButton small onClick={() => navigator.clipboard.writeText(reglasFirebase).then(() => setCopiado(true)).catch(() => {})}>{copiado ? "Copiado" : "Copiar reglas"}</NeonButton>
+            <NeonButton small onClick={comprobar}>Comprobar</NeonButton>
+          </div>
+        </>
+      )}
+      {claveWeb && abierta === false && quedanClaves && (
+        <>
+          <div style={texto}>Paso 3. Cuando todos hayan entrado, quita las contraseñas viejas que quedaron guardadas en la base.</div>
+          <NeonButton small onClick={terminar}>Quitar contraseñas viejas</NeonButton>
+        </>
+      )}
+      {aviso && <div style={{ color: aviso.ok ? COLORS.neonSuccess : COLORS.neonRed, marginTop: 8, fontSize: 13 }}>{aviso.texto}</div>}
+    </Card>
+  );
+}
+
 function UsuariosView({ usuarios, yo, onUpdateUsuarios }) {
+  // Las cuentas con acceso, en tiempo real (solo cuando el acceso seguro ya está creado).
+  const [accesos, setAccesos] = useState(null);
+  useEffect(() => (claveWeb ? rtdbEscuchar("accesos", (v) => setAccesos(v || {})) : undefined), []);
+  const conCuenta = accesos && new Set(Object.values(accesos).filter(Boolean).map((a) => a.id));
+  const sinClave = (u) => (conCuenta ? !conCuenta.has(u.id) : !u.password);
+  // Muestra el motivo si el cambio de acceso no se pudo hacer (en ese caso no se guarda nada).
+  const guardar = async (next) => { setError(""); const fallo = await onUpdateUsuarios(next); if (fallo) setError(fallo); return !fallo; };
   const vacio = { usuario: "", nombre: "", password: "", rol: "agente" };
   const [nuevo, setNuevo] = useState(vacio);
   const [error, setError] = useState("");
@@ -9929,27 +10092,26 @@ function UsuariosView({ usuarios, yo, onUpdateUsuarios }) {
   };
   const existe = (u) => usuarios.some((x) => x.usuario.toLowerCase() === u.trim().toLowerCase());
 
-  const crear = () => {
+  const crear = async () => {
     setError("");
     const usuario = nuevo.usuario.trim(), nombre = nuevo.nombre.trim(), password = nuevo.password.trim();
     if (!usuario || !nombre || !password) return setError("Llena usuario, nombre y contraseña.");
     if (/\s/.test(usuario)) return setError("El usuario no puede tener espacios.");
     if (existe(usuario)) return setError("Ese usuario ya existe.");
     const id = usuario.toLowerCase().replace(/[^a-z0-9]/g, "") + "_" + Date.now().toString(36);
-    onUpdateUsuarios([...usuarios, { id, usuario, password, nombre, rol: nuevo.rol, puntos: 0, nivel: 1 }]);
-    setNuevo(vacio);
+    if (await guardar([...usuarios, { id, usuario, password, nombre, rol: nuevo.rol, puntos: 0, nivel: 1 }])) setNuevo(vacio);
   };
-  const cambiar = (id, cambios) => onUpdateUsuarios(usuarios.map((u) => (u.id === id ? { ...u, ...cambios } : u)));
-  const guardarClave = (id) => {
+  const cambiar = (id, cambios) => guardar(usuarios.map((u) => (u.id === id ? { ...u, ...cambios } : u)));
+  const guardarClave = async (id) => {
     const c = (claves[id] || "").trim();
     if (!c) return;
-    cambiar(id, { password: c });
-    setClaves({ ...claves, [id]: "" });
+    if (await cambiar(id, { password: c })) setClaves((x) => ({ ...x, [id]: "" }));
   };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       <SectionTitle>Usuarios</SectionTitle>
+      <AccesoSeguroPanel usuarios={usuarios} yo={yo} accesos={accesos} />
       <Card>
         <div style={{ color: COLORS.white, fontWeight: 700, marginBottom: 10 }}>Crear usuario</div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
@@ -9971,7 +10133,7 @@ function UsuariosView({ usuarios, yo, onUpdateUsuarios }) {
               <div style={{ minWidth: 160, flex: "1 1 160px" }}>
                 <div style={{ color: u.desactivado ? COLORS.textMuted : COLORS.white, fontWeight: 700 }}>{u.nombre}</div>
                 <div style={{ color: COLORS.textMuted, fontFamily: FONT_MONO, fontSize: 12 }}>
-                  {u.usuario} · {u.rol === "lider" ? "Líder" : "Agente"}{u.desactivado ? " · desactivado" : ""}{u.sinReparto && u.rol === "agente" ? " · sin reparto" : ""}{!u.password ? " · sin contraseña" : ""}
+                  {u.usuario} · {u.rol === "lider" ? "Líder" : "Agente"}{u.desactivado ? " · desactivado" : ""}{u.sinReparto && u.rol === "agente" ? " · sin reparto" : ""}{sinClave(u) ? " · sin contraseña" : ""}
                 </div>
               </div>
               <select style={campo} title="Idioma de la app para esta persona" value={idiomaDeUsuario(u)} onChange={(e) => cambiar(u.id, { idioma: e.target.value })}>
@@ -10031,6 +10193,18 @@ export default function LaCupula() {
   const [filtroDestino, setFiltroDestino] = useState(null);
   const setActive = useCallback((id, filtro) => { setFiltroDestino(filtro || null); setActiveBase(id); }, []);
   const [loading, setLoading] = useState(true);
+  // Base cerrada y nadie ha entrado en este dispositivo: solo se muestra la pantalla de inicio de sesión.
+  const [bloqueada, setBloqueada] = useState(false);
+  const [falloCarga, setFalloCarga] = useState(false);
+  const [vuelta, setVuelta] = useState(0); // +1 = volver a cargar todo
+  // Aviso que dejó una recarga por acceso rechazado (ver avisarFallo).
+  const [avisoAcceso, setAvisoAcceso] = useState(() => {
+    try {
+      const hay = window.sessionStorage.getItem(AVISO_ACCESO_KEY);
+      window.sessionStorage.removeItem(AVISO_ACCESO_KEY);
+      return hay ? "La base rechazó el último cambio y la página se recargó. Revisa si lo último que hiciste quedó guardado." : "";
+    } catch (e) { return ""; }
+  });
   // Última versión conocida de cada lista, para saber qué registros cambió cada guardado.
   const usersRef = useRef(null);
   const candidatosRef = useRef(null);
@@ -10042,6 +10216,22 @@ export default function LaCupula() {
 
   useEffect(() => {
     (async () => {
+      await conectarBase();
+      let acceso = null;
+      if (claveWeb) {
+        // Igual que siempre: 30 días sin usar la app = volver a entrar.
+        try {
+          const guardada = JSON.parse(window.localStorage.getItem(SESION_STORAGE_KEY) || "null");
+          if (guardada && Date.now() - guardada.ts >= SESION_DURACION_MS) await salirDeLaCuenta();
+        } catch (e) {}
+        acceso = await miAcceso();
+        if (!acceso && !(await baseAbierta())) {
+          await salirDeLaCuenta();
+          try { window.localStorage.removeItem(SESION_STORAGE_KEY); } catch (e) {}
+          setBloqueada(true); setLoading(false);
+          return;
+        }
+      }
       let u = await cargarLista("users", seedUsers);
       await cargarLapidas("candidatos"); // primero lo borrado de verdad, para no mostrarlo ni un segundo
       const c = await cargarLista("candidatos", seedCandidatos);
@@ -10052,7 +10242,7 @@ export default function LaCupula() {
       // sus tareas propias, y el ranking de puntos arranca en 0 para todo el mundo desde hoy —
       // de ahí en adelante cada quien vuelve a sumar solo con lo que haga a partir de hoy.
       // Los candidatos que ya tenía asignados se dejan tal cual, sin reasignar (así se pidió).
-      const migracionHecha = await fetchData(k("migracion_baja_cristian"));
+      const migracionHecha = await leerDato(k("migracion_baja_cristian"));
       if (!migracionHecha) {
         const u2 = u.filter((usr) => usr.id !== "cristian4").map((usr) => ({ ...usr, puntos: 0, nivel: 1 }));
         const t2 = t.filter((tarea) => tarea.asignadoA !== "cristian4");
@@ -10066,7 +10256,7 @@ export default function LaCupula() {
       // ya vive en Firebase (se creó una sola vez a partir de USUARIOS_REALES cuando el sistema
       // arrancó por primera vez), así que agregarla solo al array de código no alcanza — hay que
       // sumarla también a los datos ya guardados, una única vez.
-      const migracionAltaValentina = await fetchData(k("migracion_alta_valentina"));
+      const migracionAltaValentina = await leerDato(k("migracion_alta_valentina"));
       if (!migracionAltaValentina) {
         if (!u.find((usr) => usr.id === "valentina6")) {
           const valentina = USUARIOS_REALES.find((usr) => usr.id === "valentina6");
@@ -10078,7 +10268,7 @@ export default function LaCupula() {
       // Migración de una sola vez (2026-12-11): alta de Gregorio como agente. Igual que con
       // Valentina, la lista de usuarios ya vive en Firebase, así que se le suma una única vez.
       // Si el líder ya creó a alguien llamado "Gregorio" a mano, no se duplica.
-      const migracionAltaGregorio = await fetchData(k("migracion_alta_gregorio"));
+      const migracionAltaGregorio = await leerDato(k("migracion_alta_gregorio"));
       if (!migracionAltaGregorio) {
         if (!u.find((usr) => normalizarNombreReparto(usr.nombre) === "gregorio")) {
           const gregorio = USUARIOS_REALES.find((usr) => usr.id === "gregorio");
@@ -10089,7 +10279,7 @@ export default function LaCupula() {
 
       // Migración de una sola vez (2026-12-11): alta de Manuela como agente, igual que Gregorio.
       // Si el líder ya creó a alguien llamado "Manuela" a mano, no se duplica.
-      const migracionAltaManuela = await fetchData(k("migracion_alta_manuela"));
+      const migracionAltaManuela = await leerDato(k("migracion_alta_manuela"));
       if (!migracionAltaManuela) {
         if (!u.find((usr) => normalizarNombreReparto(usr.nombre) === "manuela")) {
           const manuela = USUARIOS_REALES.find((usr) => usr.id === "manuela");
@@ -10100,7 +10290,7 @@ export default function LaCupula() {
 
       // Migración de una sola vez (2026-12-14): Gregorio y Manuela entran al reparto completo
       // (se les quita "sin reparto"). Si el líder los vuelve a pausar después, no se toca.
-      const migracionActivarReparto = await fetchData(k("migracion_activar_reparto_gregorio_manuela"));
+      const migracionActivarReparto = await leerDato(k("migracion_activar_reparto_gregorio_manuela"));
       if (!migracionActivarReparto) {
         const u2 = activarRepartoNuevos(u);
         if (u2.some((usr, i) => usr !== u[i])) { await escribirLista("users", u, u2); u = u2; }
@@ -10121,6 +10311,12 @@ export default function LaCupula() {
       setUsers(u); setCandidatos(c); setTareas(t); setMensajes(m); setMensajesArchivo(ma); setChatConfig(cfg); setPuntero(p); setAsistencia(asis); setLoading(false);
       fetchData(k("importaciones_hist")).then((h) => { if (Array.isArray(h)) setHistorialImport(h); }).catch(() => {});
 
+      // Con cuenta de Firebase, la persona es la de su acceso, no la que diga este dispositivo.
+      if (acceso) {
+        const propio = u.find((usr) => usr.id === acceso.id && !usr.desactivado);
+        if (propio) { setSession(propio); return; }
+      }
+
       // Restaura la sesión guardada (si no ha expirado) para no tener que loguearse
       // otra vez cada vez que se recarga la página o se reabre la app.
       try {
@@ -10135,8 +10331,12 @@ export default function LaCupula() {
           }
         }
       } catch (e) {}
-    })();
-  }, []);
+    })().catch((e) => {
+      // No se pudo leer: no se muestra ni se escribe nada inventado, se ofrece reintentar.
+      console.error("[cupula] no se pudo cargar", e);
+      setFalloCarga(true); setLoading(false);
+    });
+  }, [vuelta]);
 
   useEffect(() => {
     if (!session) return;
@@ -10158,12 +10358,12 @@ export default function LaCupula() {
   // Usuarios en tiempo real siempre, también en la pantalla de inicio de sesión: así un usuario
   // o contraseña recién creado por el líder funciona sin tener que recargar la página.
   useEffect(() => {
-    if (loading) return;
+    if (loading || bloqueada || falloCarga) return;
     return escucharLista("users", (l) => {
       usersRef.current = l; setUsers(l);
       setSession((s) => (s ? l.find((x) => x.id === s.id) || s : s));
     });
-  }, [loading]);
+  }, [loading, bloqueada, falloCarga]);
 
   // Tiempo real por registro: cada cambio de cualquier persona llega solo a esta pantalla.
   useEffect(() => {
@@ -10190,8 +10390,33 @@ export default function LaCupula() {
     if (!yo || yo.desactivado) {
       setSession(null);
       try { window.localStorage.removeItem(SESION_STORAGE_KEY); } catch (e) {}
+      if (claveWeb) salirDeLaCuenta().then(() => window.location.reload());
     }
   }, [users, session?.id]);
+
+  // Mientras la base siga abierta se entra como siempre, y de paso queda abierta la cuenta de Firebase
+  // de esa persona: así, cuando se cierre la base, ya está adentro y no nota el cambio.
+  useEffect(() => {
+    if (!session || !claveWeb || !session.password || (auth && auth.currentUser)) return;
+    entrarConCuenta(session.usuario, session.password).catch(() => {});
+  }, [session?.id]);
+
+  // Entrada con la base cerrada. Devuelve "" si entró, o el motivo.
+  const entrarSeguro = async (usuario, clave) => {
+    try {
+      const acceso = await entrarConCuenta(usuario, clave);
+      if (!acceso) { await salirDeLaCuenta(); return tr("Usuario o contraseña incorrectos."); }
+      try { window.localStorage.setItem(SESION_STORAGE_KEY, JSON.stringify({ userId: acceso.id, ts: Date.now() })); } catch (e) {}
+      setAvisoAcceso(""); setBloqueada(false); setLoading(true); setVuelta((v) => v + 1);
+      return "";
+    } catch (e) {
+      const c = String((e && e.code) || "");
+      if (!c.startsWith("auth/") || /network/.test(c)) return tr("No hay conexión. Intenta otra vez.");
+      if (/too-many-requests/.test(c)) return tr("Demasiados intentos. Espera unos minutos.");
+      await salirDeLaCuenta();
+      return tr("Usuario o contraseña incorrectos.");
+    }
+  };
 
   const handleLogin = (u) => {
     setSession(u);
@@ -10200,6 +10425,8 @@ export default function LaCupula() {
   const handleLogout = () => {
     setSession(null); setActive("hoy");
     try { window.localStorage.removeItem(SESION_STORAGE_KEY); } catch (e) {}
+    // Se recarga para no dejar datos del equipo en la memoria de la página.
+    if (claveWeb) salirDeLaCuenta().then(() => window.location.reload());
   };
   // Cada "update" guarda solo los registros que cambiaron (ver escribirLista).
   // "borrar" = ids que se quieren eliminar de verdad (solo la papelera). Cualquier otro que falte en
@@ -10432,6 +10659,35 @@ export default function LaCupula() {
     escribirLista("users", usersRef.current, next); usersRef.current = next; setUsers(next);
     setSession((s) => (s ? next.find((u) => u.id === s.id) || s : s));
   }, []);
+  // Usuarios (solo líder): lo que cambia el acceso (contraseña, rol, desactivar, persona nueva) se hace
+  // primero en "accesos" y después en la lista. Devuelve "" o el motivo por el que no se guardó.
+  const actualizarUsuarios = useCallback(async (next) => {
+    if (!claveWeb) { updateUsers(next); return ""; }
+    try {
+      const abierta = await baseAbierta();
+      const antes = new Map((usersRef.current || []).map((u) => [u.id, u]));
+      const lista = [];
+      for (const u of next) {
+        const a = antes.get(u.id);
+        const claveNueva = u.password && (!a || a.password !== u.password) ? u.password : "";
+        if (claveNueva || (a && (a.rol !== u.rol || !!a.desactivado !== !!u.desactivado))) {
+          const uid = claveNueva ? await uidPara(claveWeb, u.usuario, claveNueva) : null;
+          const ruta = rtdbRef(rtdb, "accesos");
+          const cambios = cambiosDeAcceso((await rtdbGet(ruta)).val(), u, uid);
+          // Si el líder cambia SU contraseña: primero vale la nueva, entra con ella y luego se quita la vieja.
+          if (uid && session && u.id === session.id) {
+            await rtdbUpdate(ruta, { [uid]: cambios[uid] });
+            await entrarConCuenta(u.usuario, claveNueva);
+          }
+          if (Object.keys(cambios).length) await rtdbUpdate(ruta, cambios);
+        }
+        // Con la base cerrada la contraseña no se guarda en ninguna parte.
+        lista.push(claveNueva && !abierta ? { ...u, password: null } : u);
+      }
+      updateUsers(lista);
+      return "";
+    } catch (e) { return `No se guardó: ${String((e && e.message) || e)}`; }
+  }, [updateUsers, session?.id]);
   const enviarMensaje = useCallback((msg) => {
     const prev = mensajesRef.current || [];
     const podado = prev.filter((m) => Date.now() - m.ts < VEINTICUATRO_HORAS_MS);
@@ -10521,13 +10777,25 @@ export default function LaCupula() {
     );
   }
 
-  if (!session) return <LoginScreen users={users} onLogin={handleLogin} />;
+  if (falloCarga) {
+    return (
+      <div style={{ minHeight: "100vh", background: COLORS.bgBase, display: "flex", flexDirection: "column", gap: 16, alignItems: "center", justifyContent: "center", color: COLORS.white, fontFamily: FONT_BODY, fontSize: 16, padding: 24, textAlign: "center" }}>
+        <GlobalStyle />{tr("No se pudo conectar con la base. Tus datos están bien; revisa el internet.")}
+        <NeonButton active onClick={() => { setFalloCarga(false); setLoading(true); setVuelta((v) => v + 1); }}>{tr("Reintentar")}</NeonButton>
+      </div>
+    );
+  }
+
+  if (!session) return <LoginScreen users={users || []} onLogin={handleLogin} onEntrar={bloqueada ? entrarSeguro : null} aviso={avisoAcceso && tr(avisoAcceso)} />;
   const usuariosActivos = (users || []).filter((u) => !u.desactivado);
 
 
   return (
     <div style={{ display: "flex", minHeight: "100vh", background: COLORS.bgBase, fontFamily: FONT_BODY, position: "relative", flexDirection: isMobile ? "column" : "row" }}>
       <GlobalStyle />
+      {avisoAcceso && (
+        <div onClick={() => setAvisoAcceso("")} style={{ position: "fixed", left: 12, right: 12, bottom: 12, zIndex: 300, background: COLORS.bgPanel, border: `1px solid ${COLORS.neonAmber}`, borderRadius: 4, color: COLORS.white, padding: "12px 14px", cursor: "pointer" }}>{tr(avisoAcceso)}</div>
+      )}
       {!isMobile && <CornerFrame color={COLORS.steel} size={30} thickness={2} />}
       {isMobile && (
         <div style={{
@@ -10581,7 +10849,7 @@ export default function LaCupula() {
         {active === "cupulaai" && <CupulaAIView user={session} />}
         {active === "juego" && <CupulaGamesView user={session} />}
         {active === "papelera" && session.rol === "lider" && <PapeleraView candidatos={candidatos} onUpdate={updateCandidatos} />}
-        {active === "usuarios" && session.rol === "lider" && <UsuariosView usuarios={users} yo={session} onUpdateUsuarios={updateUsers} />}
+        {active === "usuarios" && session.rol === "lider" && <UsuariosView usuarios={users} yo={session} onUpdateUsuarios={actualizarUsuarios} />}
       </div>
     </div>
   );

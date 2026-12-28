@@ -1,0 +1,19 @@
+{
+  "rules": {
+    "acceso_publico": {
+      ".read": true,
+      ".write": "auth != null && root.child('accesos').child(auth.uid).child('activo').val() === true && root.child('accesos').child(auth.uid).child('rol').val() === 'lider'"
+    },
+    "accesos": {
+      ".read": "auth != null && root.child('accesos').child(auth.uid).child('activo').val() === true",
+      ".write": "auth != null && root.child('accesos').child(auth.uid).child('activo').val() === true && root.child('accesos').child(auth.uid).child('rol').val() === 'lider'",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid"
+      }
+    },
+    "$clave": {
+      ".read": "auth != null && root.child('accesos').child(auth.uid).child('activo').val() === true",
+      ".write": "auth != null && root.child('accesos').child(auth.uid).child('activo').val() === true"
+    }
+  }
+}

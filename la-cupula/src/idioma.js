@@ -50,6 +50,11 @@ export const PATRONES_PT = [
 
 export const TEXTOS_PT = {
   // Menú y sesión
+  "La base rechazó el último cambio y la página se recargó. Revisa si lo último que hiciste quedó guardado.": "A base recusou a última alteração e a página recarregou. Confira se o que você fez por último ficou salvo.",
+  "Reintentar": "Tentar de novo",
+  "No hay conexión. Intenta otra vez.": "Sem conexão. Tente de novo.",
+  "Demasiados intentos. Espera unos minutos.": "Muitas tentativas. Espere alguns minutos.",
+  "No se pudo conectar con la base. Tus datos están bien; revisa el internet.": "Não foi possível conectar com a base. Seus dados estão bem; confira a internet.",
   "Hoy": "Hoje",
   "Resumen": "Resumo",
   "Tráfico": "Tráfego",
