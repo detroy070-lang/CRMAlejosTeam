@@ -10202,7 +10202,7 @@ export default function LaCupula() {
       try {
         const claveBaja = k("migracion_baja_emiliana");
         const hecha = await rtdbGet(rtdbRef(rtdb, claveBaja));
-        if (hecha.exists()) console.info("[baja]", JSON.parse(hecha.val()).resumen);
+        if (hecha.exists()) console.info("[baja]", JSON.stringify(JSON.parse(hecha.val()).resumen));
         else {
           const historial = await fetchData(k("importaciones_hist"));
           const ahora = Date.now();
@@ -10220,7 +10220,7 @@ export default function LaCupula() {
             u = u.map((x) => (x.id === r.usuario.id ? r.usuario : x));
             cFinal = c.map((x) => nuevo.get(x.id) || x);
             pFinal = r.puntero;
-            console.info("[baja]", r.resumen);
+            console.info("[baja]", JSON.stringify(r.resumen));
           } else console.info("[baja] no se hizo:", r.error);
         }
       } catch (e) { console.info("[baja] se intenta en la próxima carga:", String((e && e.message) || e)); }
